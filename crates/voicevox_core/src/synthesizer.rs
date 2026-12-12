@@ -879,16 +879,12 @@ impl<A: infer::AsyncExt, R: InferenceRuntime>
 
         let mut index = 1; // 先頭の無音を飛ばす
         for phrase in &mut accent_phrases {
-            for mora in &mut phrase.moras {
+            for mora in phrase.moras.iter_mut().chain(&mut phrase.pause_mora) {
                 let vowel_index = vowel_indexes_data[index] as usize;
                 if let Some(consonant) = &mut mora.consonant {
                     consonant.length = phoneme_length[vowel_index - 1];
                 }
                 mora.vowel.length = phoneme_length[vowel_index];
-                index += 1;
-            }
-            if let Some(pause_mora) = &mut phrase.pause_mora {
-                pause_mora.vowel.length = phoneme_length[vowel_indexes_data[index] as usize];
                 index += 1;
             }
         }
@@ -901,41 +897,28 @@ impl<A: infer::AsyncExt, R: InferenceRuntime>
     ) -> Result<Vec<ValidatedAccentPhrase<'a>>> {
         let (_, phoneme_data_list) = initial_process(&accent_phrases);
 
-        let mut base_start_accent_list = vec![0];
-        let mut base_end_accent_list = vec![0];
-        let mut base_start_accent_phrase_list = vec![0];
-        let mut base_end_accent_phrase_list = vec![0];
-        for accent_phrase in &accent_phrases {
-            let mut accent = usize::from(accent_phrase.accent.get() != 1);
-            create_one_accent_list(&mut base_start_accent_list, accent_phrase, accent as i32);
-
-            accent = accent_phrase.accent.get() - 1;
-            create_one_accent_list(&mut base_end_accent_list, accent_phrase, accent as i32);
-            create_one_accent_list(&mut base_start_accent_phrase_list, accent_phrase, 0);
-            create_one_accent_list(&mut base_end_accent_phrase_list, accent_phrase, -1);
-        }
-        base_start_accent_list.push(0);
-        base_end_accent_list.push(0);
-        base_start_accent_phrase_list.push(0);
-        base_end_accent_phrase_list.push(0);
-
-        let (consonant_phoneme_data_list, vowel_phoneme_data_list, vowel_indexes) =
+        let (consonant_phoneme_data_list, vowel_phoneme_data_list, _) =
             split_mora(&phoneme_data_list);
 
         let consonant_phoneme_list = bytemuck::allocation::cast_vec(consonant_phoneme_data_list);
         let vowel_phoneme_list = bytemuck::must_cast_slice(&vowel_phoneme_data_list).to_owned();
 
-        let mut start_accent_list = Vec::with_capacity(vowel_indexes.len());
-        let mut end_accent_list = Vec::with_capacity(vowel_indexes.len());
-        let mut start_accent_phrase_list = Vec::with_capacity(vowel_indexes.len());
-        let mut end_accent_phrase_list = Vec::with_capacity(vowel_indexes.len());
-
-        for vowel_index in vowel_indexes {
-            start_accent_list.push(base_start_accent_list[vowel_index as usize]);
-            end_accent_list.push(base_end_accent_list[vowel_index as usize]);
-            start_accent_phrase_list.push(base_start_accent_phrase_list[vowel_index as usize]);
-            end_accent_phrase_list.push(base_end_accent_phrase_list[vowel_index as usize]);
+        let mut start_accent_list = vec![0];
+        let mut end_accent_list = vec![0];
+        let mut start_accent_phrase_list = vec![0];
+        let mut end_accent_phrase_list = vec![0];
+        for phrase in &accent_phrases {
+            let end_accent = phrase.accent.get();
+            let start_accent = if end_accent == 1 { 1 } else { 2 };
+            start_accent_list.extend(one_hot(phrase, start_accent));
+            end_accent_list.extend(one_hot(phrase, end_accent));
+            start_accent_phrase_list.extend(one_hot(phrase, 1));
+            end_accent_phrase_list.extend(one_hot(phrase, phrase.moras.len()));
         }
+        start_accent_list.push(0);
+        end_accent_list.push(0);
+        start_accent_phrase_list.push(0);
+        end_accent_phrase_list.push(0);
 
         let length = vowel_phoneme_list.len();
 
@@ -968,26 +951,13 @@ impl<A: infer::AsyncExt, R: InferenceRuntime>
 
         return Ok(accent_phrases);
 
-        fn create_one_accent_list(
-            accent_list: &mut Vec<i64>,
-            accent_phrase: &ValidatedAccentPhrase<'_>,
-            point: i32,
-        ) {
-            let mut one_accent_list: Vec<i64> = Vec::new();
-
-            for (i, mora) in accent_phrase.moras.iter().enumerate() {
-                let value = (i as i32 == point
-                    || (point < 0 && i == (accent_phrase.moras.len() as i32 + point) as usize))
-                    .into();
-                one_accent_list.push(value);
-                if mora.consonant.is_some() {
-                    one_accent_list.push(value);
-                }
-            }
-            if accent_phrase.pause_mora.is_some() {
-                one_accent_list.push(0);
-            }
-            accent_list.extend(one_accent_list)
+        fn one_hot(
+            phrase: &ValidatedAccentPhrase<'_>,
+            position: usize,
+        ) -> impl Iterator<Item = i64> {
+            (1..=phrase.moras.len())
+                .map(move |i| i64::from(i == position))
+                .chain(phrase.pause_mora.as_ref().map(|_| 0))
         }
     }
 
@@ -5129,6 +5099,35 @@ mod tests {
             ),
             "mora_data() does not work: mora.vowel_length is not changed.",
         );
+    }
+
+    #[test]
+    fn replace_mora_data_with_consonant_in_pause_mora() -> anyhow::Result<()> {
+        let synthesizer = super::blocking::Synthesizer::builder(
+            crate::blocking::Onnxruntime::from_test_util_data()?,
+        )
+        .acceleration_mode(AccelerationMode::Cpu)
+        .build()?;
+        synthesizer
+            .load_voice_model(&crate::blocking::VoiceModelFile::sample()?)
+            .perform()?;
+
+        let mut phrases = super::parse_kana("ア'、カキ'ク")?
+            .into_iter()
+            .map(AccentPhrase::from)
+            .collect::<Vec<_>>();
+        let pause = phrases[0].pause_mora.as_mut().unwrap();
+        pause.consonant = Some(crate::Consonant::K);
+        pause.consonant_length = Some(tf32::ZERO);
+        pause.pitch = 1.0f32.try_into()?;
+
+        let phrases = synthesizer.replace_mora_data(&phrases, StyleId(0))?;
+        let pause = phrases[0].pause_mora.as_ref().unwrap();
+        assert!(pause.consonant_length.unwrap() > 0.);
+        assert!(pause.vowel_length > 0.);
+        assert_eq!(pause.pitch, 0.);
+        assert!(phrases[1].moras[0].pitch > 0.);
+        Ok(())
     }
 
     fn any_mora_param_changed<T: PartialEq>(
