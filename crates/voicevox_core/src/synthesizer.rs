@@ -1463,7 +1463,7 @@ impl<A: infer::AsyncExt, R: InferenceRuntime> Inferer<A, R, SingingTeacherV2Doma
         phoneme: ndarray::Array1<i64>,
         note: ndarray::Array1<i64>,
         f0: ndarray::Array1<f32>,
-        frame_tension: ndarray::Array1<f32>,
+        tension: ndarray::Array1<f32>,
         initial_noise: ndarray::Array1<f32>,
     ) -> Result<ndarray::Array1<f32>> {
         let singing_teacher_v2::PredictSingVolumeV2Output { volumes } = self
@@ -1473,7 +1473,7 @@ impl<A: infer::AsyncExt, R: InferenceRuntime> Inferer<A, R, SingingTeacherV2Doma
                     notes: note.into_one_row(),
                     frame_f0s: f0.into_one_row(),
                     speaker_id: inner_voice_id.to_speaker_id(),
-                    frame_tensions: frame_tension.into_one_row(),
+                    frame_tensions: tension.into_one_row(),
                     initial_noises: initial_noise.into_one_row(),
                 },
                 A::LIGHT_INFERENCE_CANCELLABLE,
@@ -1516,7 +1516,7 @@ impl<A: infer::AsyncExt, R: InferenceRuntime> Inferer<A, R, FrameDecodeV2Domain>
         phoneme: ndarray::Array1<i64>,
         f0: ndarray::Array1<f32>,
         volume: ndarray::Array1<f32>,
-        frame_tension: ndarray::Array1<f32>,
+        tension: ndarray::Array1<f32>,
         cancellable: A::Cancellable,
     ) -> Result<ndarray::Array1<f32>> {
         let frame_decode_v2::SfDecodeV2Output { wav } = self
@@ -1526,7 +1526,7 @@ impl<A: infer::AsyncExt, R: InferenceRuntime> Inferer<A, R, FrameDecodeV2Domain>
                     frame_f0s: f0.into_one_row(),
                     frame_volumes: volume.into_one_row(),
                     speaker_id: inner_voice_id.to_speaker_id(),
-                    frame_tensions: frame_tension.into_one_row(),
+                    frame_tensions: tension.into_one_row(),
                 },
                 cancellable,
             )
@@ -2881,13 +2881,13 @@ pub(crate) mod blocking {
             phoneme: ndarray::Array1<i64>,
             note: ndarray::Array1<i64>,
             f0: ndarray::Array1<f32>,
-            frame_tension: ndarray::Array1<f32>,
+            tension: ndarray::Array1<f32>,
             initial_noise: ndarray::Array1<f32>,
             style_id: StyleId,
         ) -> crate::Result<ndarray::Array1<f32>> {
             self.0
                 .inferer::<SingingTeacherV2Domain>(style_id)?
-                .predict_sing_volume_v2(phoneme, note, f0, frame_tension, initial_noise)
+                .predict_sing_volume_v2(phoneme, note, f0, tension, initial_noise)
                 .block_on()
         }
 
@@ -2909,12 +2909,12 @@ pub(crate) mod blocking {
             phoneme: ndarray::Array1<i64>,
             f0: ndarray::Array1<f32>,
             volume: ndarray::Array1<f32>,
-            frame_tension: ndarray::Array1<f32>,
+            tension: ndarray::Array1<f32>,
             style_id: StyleId,
         ) -> crate::Result<ndarray::Array1<f32>> {
             self.0
                 .inferer::<FrameDecodeV2Domain>(style_id)?
-                .sf_decode_v2(phoneme, f0, volume, frame_tension, ())
+                .sf_decode_v2(phoneme, f0, volume, tension, ())
                 .block_on()
         }
     }
