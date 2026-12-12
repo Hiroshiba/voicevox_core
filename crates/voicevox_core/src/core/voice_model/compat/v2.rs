@@ -6,7 +6,7 @@ use crate::{
     CharacterMeta, VoiceModelId,
     core::{
         infer::domains::{
-            FrameDecodeDomain, InferenceDomainMap, SingingTeacherV1Domain, StreamingTalkDomain,
+            FrameDecodeV1Domain, InferenceDomainMap, SingingTeacherV1Domain, StreamingTalkDomain,
             TalkDomain,
         },
         voice_model::manifest::{ManifestBody, ManifestDomain},
@@ -20,7 +20,7 @@ pub(in super::super) struct ManifestBodyV2 {
     talk: Option<ManifestDomain<TalkDomain>>,
     streaming_talk: Option<ManifestDomain<StreamingTalkDomain>>,
     singing_teacher: Option<ManifestDomain<SingingTeacherV1Domain>>,
-    frame_decode: Option<ManifestDomain<FrameDecodeDomain>>,
+    frame_decode: Option<ManifestDomain<FrameDecodeV1Domain>>,
 }
 
 impl From<ManifestBodyV2> for ManifestBody {
@@ -33,7 +33,8 @@ impl From<ManifestBodyV2> for ManifestBody {
                 streaming_talk: v2.streaming_talk,
                 singing_teacher_v1: v2.singing_teacher,
                 singing_teacher_v2: None,
-                frame_decode: v2.frame_decode,
+                frame_decode_v1: v2.frame_decode,
+                frame_decode_v2: None,
             },
         }
     }

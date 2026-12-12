@@ -89,6 +89,7 @@ pub(crate) struct PredictSingVolumeV2Input {
     pub(crate) notes: Array2<i64>,
     pub(crate) frame_f0s: Array2<f32>,
     pub(crate) speaker_id: Array1<i64>,
+    pub(crate) frame_tensions: Array2<f32>,
     pub(crate) initial_noises: Array2<f32>,
 }
 

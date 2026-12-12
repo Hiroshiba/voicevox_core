@@ -37,12 +37,13 @@ use crate::{
         infer::{
             self, InferenceRuntime, InferenceSessionOptions,
             domains::{
-                DecodeInput, DecodeOutput, FrameDecodeDomain, FrameDecodeOperation,
-                GenerateFullIntermediateInput, GenerateFullIntermediateOutput, InferenceDomainMap,
-                RenderAudioSegmentInput, RenderAudioSegmentOutput, SfDecodeInput, SfDecodeOutput,
-                SingingTeacherV1Domain, SingingTeacherV1Operation, SingingTeacherV2Domain,
-                SingingTeacherV2Operation, StreamingTalkDomain, StreamingTalkOperation, TalkDomain,
-                TalkOperation, singing_teacher_v1, singing_teacher_v2, streaming_talk, talk,
+                DecodeInput, DecodeOutput, FrameDecodeV1Domain, FrameDecodeV1Operation,
+                FrameDecodeV2Domain, FrameDecodeV2Operation, GenerateFullIntermediateInput,
+                GenerateFullIntermediateOutput, InferenceDomainMap, RenderAudioSegmentInput,
+                RenderAudioSegmentOutput, SingingTeacherV1Domain, SingingTeacherV1Operation,
+                SingingTeacherV2Domain, SingingTeacherV2Operation, StreamingTalkDomain,
+                StreamingTalkOperation, TalkDomain, TalkOperation, frame_decode_v1,
+                frame_decode_v2, singing_teacher_v1, singing_teacher_v2, streaming_talk, talk,
             },
         },
         pad_decoder_feature,
@@ -332,8 +333,11 @@ impl<T, A: AsyncExt> Inner<T, A> {
                     | SingingTeacherV2Operation::PredictSingF0V2
                     | SingingTeacherV2Operation::PredictSingVolumeV2 => light_session_options,
                 },
-                frame_decode: enum_map! {
-                    FrameDecodeOperation::SfDecode => heavy_session_options,
+                frame_decode_v1: enum_map! {
+                    FrameDecodeV1Operation::SfDecodeV1 => heavy_session_options,
+                },
+                frame_decode_v2: enum_map! {
+                    FrameDecodeV2Operation::SfDecodeV2 => heavy_session_options,
                 },
             },
         )
@@ -754,12 +758,16 @@ trait AsInner {
         } = frame_audio_query.into();
 
         // 一貫性の観点から、推論を行わない場合でも`StyleNotFound`エラーが出るようにする。
-        let inferer = self.inferer::<FrameDecodeDomain>(style_id)?;
+        let MaybeLegacyInferer::Legacy(inferer) =
+            self.inferer::<(FrameDecodeV1Domain, FrameDecodeV2Domain)>(style_id)?
+        else {
+            unimplemented!("operations for `frame_decode_v2` are not yet implemented");
+        };
 
         let frame_length = cmp::max(frame_phonemes.len(), cmp::max(f0s.len(), volumes.len()));
         let pcm = if let Some(frame_length) = NonZero::new(frame_length) {
             let wave = inferer
-                .sf_decode(frame_phonemes, f0s, volumes, options.cancellable)
+                .sf_decode_v1(frame_phonemes, f0s, volumes, options.cancellable)
                 .await
                 .map_err(|mut err| {
                     if let crate::Error(ErrorRepr::RunModel { note, .. }) = &mut err {
@@ -1455,6 +1463,7 @@ impl<A: infer::AsyncExt, R: InferenceRuntime> Inferer<A, R, SingingTeacherV2Doma
         phoneme: ndarray::Array1<i64>,
         note: ndarray::Array1<i64>,
         f0: ndarray::Array1<f32>,
+        frame_tension: ndarray::Array1<f32>,
         initial_noise: ndarray::Array1<f32>,
     ) -> Result<ndarray::Array1<f32>> {
         let singing_teacher_v2::PredictSingVolumeV2Output { volumes } = self
@@ -1464,6 +1473,7 @@ impl<A: infer::AsyncExt, R: InferenceRuntime> Inferer<A, R, SingingTeacherV2Doma
                     notes: note.into_one_row(),
                     frame_f0s: f0.into_one_row(),
                     speaker_id: inner_voice_id.to_speaker_id(),
+                    frame_tensions: frame_tension.into_one_row(),
                     initial_noises: initial_noise.into_one_row(),
                 },
                 A::LIGHT_INFERENCE_CANCELLABLE,
@@ -1474,22 +1484,49 @@ impl<A: infer::AsyncExt, R: InferenceRuntime> Inferer<A, R, SingingTeacherV2Doma
     }
 }
 
-impl<A: infer::AsyncExt, R: InferenceRuntime> Inferer<A, R, FrameDecodeDomain> {
+impl<A: infer::AsyncExt, R: InferenceRuntime> Inferer<A, R, FrameDecodeV1Domain> {
     /// モデル`sf_decode`を実行し、出力を`Array1`にsqueezeする。
-    async fn sf_decode(
+    async fn sf_decode_v1(
         &self,
         phoneme: ndarray::Array1<i64>,
         f0: ndarray::Array1<f32>,
         volume: ndarray::Array1<f32>,
         cancellable: A::Cancellable,
     ) -> Result<ndarray::Array1<f32>> {
-        let SfDecodeOutput { wav } = self
+        let frame_decode_v1::SfDecodeV1Output { wav } = self
             .run(
-                |inner_voice_id| SfDecodeInput {
+                |inner_voice_id| frame_decode_v1::SfDecodeV1Input {
                     frame_phonemes: phoneme.into_one_row(),
                     frame_f0s: f0.into_one_row(),
                     frame_volumes: volume.into_one_row(),
                     speaker_id: inner_voice_id.to_speaker_id(),
+                },
+                cancellable,
+            )
+            .await?;
+
+        wav.squeeze_into_1d()
+    }
+}
+
+impl<A: infer::AsyncExt, R: InferenceRuntime> Inferer<A, R, FrameDecodeV2Domain> {
+    /// モデル`sf_decode_v2`を実行し、出力を`Array1`にsqueezeする。
+    async fn sf_decode_v2(
+        &self,
+        phoneme: ndarray::Array1<i64>,
+        f0: ndarray::Array1<f32>,
+        volume: ndarray::Array1<f32>,
+        frame_tension: ndarray::Array1<f32>,
+        cancellable: A::Cancellable,
+    ) -> Result<ndarray::Array1<f32>> {
+        let frame_decode_v2::SfDecodeV2Output { wav } = self
+            .run(
+                |inner_voice_id| frame_decode_v2::SfDecodeV2Input {
+                    frame_phonemes: phoneme.into_one_row(),
+                    frame_f0s: f0.into_one_row(),
+                    frame_volumes: volume.into_one_row(),
+                    speaker_id: inner_voice_id.to_speaker_id(),
+                    frame_tensions: frame_tension.into_one_row(),
                 },
                 cancellable,
             )
@@ -1794,8 +1831,8 @@ pub(crate) mod blocking {
         assert::assert_send_sync,
         asyncs::SingleTasked,
         core::infer::domains::{
-            FrameDecodeDomain, SingingTeacherV1Domain, SingingTeacherV2Domain, StreamingTalkDomain,
-            TalkDomain,
+            FrameDecodeV1Domain, FrameDecodeV2Domain, SingingTeacherV1Domain,
+            SingingTeacherV2Domain, StreamingTalkDomain, TalkDomain,
         },
         dim::AUDIO_FEATURE_BINS,
         future::FutureExt as _,
@@ -2844,12 +2881,13 @@ pub(crate) mod blocking {
             phoneme: ndarray::Array1<i64>,
             note: ndarray::Array1<i64>,
             f0: ndarray::Array1<f32>,
+            frame_tension: ndarray::Array1<f32>,
             initial_noise: ndarray::Array1<f32>,
             style_id: StyleId,
         ) -> crate::Result<ndarray::Array1<f32>> {
             self.0
                 .inferer::<SingingTeacherV2Domain>(style_id)?
-                .predict_sing_volume_v2(phoneme, note, f0, initial_noise)
+                .predict_sing_volume_v2(phoneme, note, f0, frame_tension, initial_noise)
                 .block_on()
         }
 
@@ -2861,8 +2899,22 @@ pub(crate) mod blocking {
             style_id: StyleId,
         ) -> crate::Result<ndarray::Array1<f32>> {
             self.0
-                .inferer::<FrameDecodeDomain>(style_id)?
-                .sf_decode(phoneme, f0, volume, ())
+                .inferer::<FrameDecodeV1Domain>(style_id)?
+                .sf_decode_v1(phoneme, f0, volume, ())
+                .block_on()
+        }
+
+        pub fn sf_decode_v2(
+            &self,
+            phoneme: ndarray::Array1<i64>,
+            f0: ndarray::Array1<f32>,
+            volume: ndarray::Array1<f32>,
+            frame_tension: ndarray::Array1<f32>,
+            style_id: StyleId,
+        ) -> crate::Result<ndarray::Array1<f32>> {
+            self.0
+                .inferer::<FrameDecodeV2Domain>(style_id)?
+                .sf_decode_v2(phoneme, f0, volume, frame_tension, ())
                 .block_on()
         }
     }
@@ -4361,7 +4413,7 @@ mod tests {
     use crate::{
         AccentPhrase, FramePhoneme, Note, NoteId, Result, Score, StyleId,
         core::infer::domains::{
-            FrameDecodeDomain, SingingTeacherV1Domain, StreamingTalkDomain, TalkDomain,
+            FrameDecodeV1Domain, SingingTeacherV1Domain, StreamingTalkDomain, TalkDomain,
         },
         engine::{WAV_PREFIX_LEN, talk::Mora},
         frame::TALK_WAVE_SAMPLES_PER_FRAME,
@@ -4696,9 +4748,9 @@ mod tests {
         let sf_decode_style_id = StyleId::new(3000);
         let output = syntesizer
             .0
-            .inferer::<FrameDecodeDomain>(sf_decode_style_id)
+            .inferer::<FrameDecodeV1Domain>(sf_decode_style_id)
             .unwrap()
-            .sf_decode(
+            .sf_decode_v1(
                 ndarray::arr1(&phoneme),
                 ndarray::arr1(&f0),
                 ndarray::arr1(&volume),

@@ -24,8 +24,8 @@ use super::{
         self, InferenceDomain, InferenceInputSignature, InferenceRuntime, InferenceSessionOptions,
         InferenceSignature,
         domains::{
-            FrameDecodeDomain, InferenceDomainMap, SingingTeacherV1Domain, SingingTeacherV2Domain,
-            StreamingTalkDomain, TalkDomain, inference_domain_map_values,
+            FrameDecodeV1Domain, FrameDecodeV2Domain, InferenceDomainMap, SingingTeacherV1Domain,
+            SingingTeacherV2Domain, StreamingTalkDomain, TalkDomain, inference_domain_map_values,
         },
         session_set::InferenceSessionSet,
     },
@@ -380,12 +380,13 @@ pub(crate) trait InferenceDomainExt: InferenceDomain {
 }
 
 #[duplicate_item(
-    T                        field;
-    [ TalkDomain ]           [ talk ];
-    [ StreamingTalkDomain ] [ streaming_talk ];
+    T                          field;
+    [ TalkDomain ]             [ talk ];
+    [ StreamingTalkDomain ]    [ streaming_talk ];
     [ SingingTeacherV1Domain ] [ singing_teacher_v1 ];
     [ SingingTeacherV2Domain ] [ singing_teacher_v2 ];
-    [ FrameDecodeDomain ]    [ frame_decode ];
+    [ FrameDecodeV1Domain ]    [ frame_decode_v1 ];
+    [ FrameDecodeV2Domain ]    [ frame_decode_v2 ];
 )]
 impl InferenceDomainExt for T {
     fn visit<R: InferenceRuntime>(
@@ -498,7 +499,8 @@ impl InferenceDomainMap<ModelBytesWithInnerVoiceIdsByDomain> {
                 [ streaming_talk ];
                 [ singing_teacher_v1 ];
                 [ singing_teacher_v2 ];
-                [ frame_decode ];
+                [ frame_decode_v1 ];
+                [ frame_decode_v2 ];
             ]
             let field = self
                 .field
@@ -515,7 +517,8 @@ impl InferenceDomainMap<ModelBytesWithInnerVoiceIdsByDomain> {
             streaming_talk,
             singing_teacher_v1,
             singing_teacher_v2,
-            frame_decode,
+            frame_decode_v1,
+            frame_decode_v2,
         })
     }
 }
@@ -552,9 +555,9 @@ mod tests {
                 InferenceOperation, InferenceRuntime, InferenceSessionOptions, InputScalarKind,
                 OutputScalarKind, OutputTensor, ParamInfo, PushInputTensor,
                 domains::{
-                    FrameDecodeOperation, InferenceDomainMap, SingingTeacherV1Operation,
-                    SingingTeacherV2Operation, StreamingTalkOperation, TalkDomain, TalkOperation,
-                    inference_domain_map,
+                    FrameDecodeV1Operation, FrameDecodeV2Operation, InferenceDomainMap,
+                    SingingTeacherV1Operation, SingingTeacherV2Operation, StreamingTalkOperation,
+                    TalkDomain, TalkOperation, inference_domain_map,
                 },
             },
             voice_model::{ModelBytes, ModelBytesWithInnerVoiceIdsByDomain, VoiceModelHeader},
@@ -596,8 +599,11 @@ mod tests {
                 | SingingTeacherV2Operation::PredictSingF0V2
                 | SingingTeacherV2Operation::PredictSingVolumeV2 => light_session_options,
             },
-            frame_decode: enum_map! {
-                FrameDecodeOperation::SfDecode => heavy_session_options,
+            frame_decode_v1: enum_map! {
+                FrameDecodeV1Operation::SfDecodeV1 => heavy_session_options,
+            },
+            frame_decode_v2: enum_map! {
+                FrameDecodeV2Operation::SfDecodeV2 => heavy_session_options,
             },
         };
         let status = Status::new(&InferenceRuntimeMock, session_options);
@@ -811,7 +817,8 @@ mod tests {
             streaming_talk: None,
             singing_teacher_v1: None,
             singing_teacher_v2: None,
-            frame_decode: None,
+            frame_decode_v1: None,
+            frame_decode_v2: None,
         });
 
     struct InferenceRuntimeMock;

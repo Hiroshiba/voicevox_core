@@ -14,6 +14,7 @@ use std::{
 
 use anyhow::{Context as _, anyhow};
 use derive_more::From;
+use duplicate::duplicate;
 use easy_ext::ext;
 use enum_map::{Enum, EnumMap};
 use futures_io::{AsyncBufRead, AsyncRead, AsyncSeek};
@@ -256,7 +257,8 @@ impl<A: Async> Inner<A> {
             streaming_talk,
             singing_teacher_v1,
             singing_teacher_v2,
-            frame_decode,
+            frame_decode_v1,
+            frame_decode_v2,
         } = self.with_inference_model_entries(|inference_model_entries| {
             inference_model_entries
                 .each_ref()
@@ -352,26 +354,30 @@ impl<A: Async> Inner<A> {
         .await
         .transpose()?;
 
-        let frame_decode = OptionFuture::from(frame_decode.map(
-            async |(entries, style_id_to_inner_voice_id)| {
-                let [sf_decode] = entries.into_array();
-
-                let sf_decode = read_file!(sf_decode);
-
-                let model_bytes = EnumMap::from_array([sf_decode]);
-
-                Ok((style_id_to_inner_voice_id, model_bytes))
-            },
-        ))
-        .await
-        .transpose()?;
+        duplicate! {
+            [
+                field;
+                [ frame_decode_v1 ];
+                [ frame_decode_v2 ];
+            ]
+            let field = OptionFuture::from(field.map(
+                async |(entries, style_id_to_inner_voice_id)| {
+                    let [sf_decode] = entries.into_array();
+                    let model_bytes = EnumMap::from_array([read_file!(sf_decode)]);
+                    Ok((style_id_to_inner_voice_id, model_bytes))
+                },
+            ))
+            .await
+            .transpose()?;
+        }
 
         Ok(InferenceDomainMap {
             talk,
             streaming_talk,
             singing_teacher_v1,
             singing_teacher_v2,
-            frame_decode,
+            frame_decode_v1,
+            frame_decode_v2,
         })
     }
 }
@@ -579,7 +585,8 @@ impl InferenceDomainMap<ManifestDomains> {
             streaming_talk,
             singing_teacher_v1,
             singing_teacher_v2,
-            frame_decode,
+            frame_decode_v1,
+            frame_decode_v2,
         } = self;
 
         // FIXME: VOICEVOX/voicevox_project#102 をやるときに、
@@ -587,12 +594,13 @@ impl InferenceDomainMap<ManifestDomains> {
 
         let any_version_of_singing_teacher =
             singing_teacher_v1.is_some() || singing_teacher_v2.is_some();
+        let any_version_of_frame_decode = frame_decode_v1.is_some() || frame_decode_v2.is_some();
 
         match style_type {
             StyleType::Talk => talk.is_some(),
             StyleType::SingingTeacher => any_version_of_singing_teacher,
-            StyleType::FrameDecode => frame_decode.is_some(),
-            StyleType::Sing => any_version_of_singing_teacher && frame_decode.is_some(),
+            StyleType::FrameDecode => any_version_of_frame_decode,
+            StyleType::Sing => any_version_of_singing_teacher && any_version_of_frame_decode,
             StyleType::StreamingTalk => streaming_talk.is_some(),
         }
     }
@@ -746,6 +754,15 @@ mod tests {
     #[case(
         &inference_domain_map!(Some(Default::default())),
         &[character(&[StyleType::Talk, StyleType::Sing])],
+        Ok(())
+    )]
+    #[case(
+        &InferenceDomainMap {
+            singing_teacher_v2: Some(Default::default()),
+            frame_decode_v2: Some(Default::default()),
+            ..inference_domain_map!(None)
+        },
+        &[character(&[StyleType::Sing])],
         Ok(())
     )]
     #[case(
