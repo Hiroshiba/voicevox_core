@@ -759,32 +759,37 @@ trait AsInner {
         } = frame_audio_query.into();
 
         // 一貫性の観点から、推論を行わない場合でも`StyleNotFound`エラーが出るようにする。
-        let MaybeLegacyInferer::Legacy(inferer) =
-            self.inferer::<(FrameDecodeV1Domain, FrameDecodeV2Domain)>(style_id)?
-        else {
-            unimplemented!("operations for `frame_decode_v2` are not yet implemented");
-        };
+        let inferer = self.inferer::<(FrameDecodeV1Domain, FrameDecodeV2Domain)>(style_id)?;
 
         let frame_length = cmp::max(frame_phonemes.len(), cmp::max(f0s.len(), volumes.len()));
         let pcm = if let Some(frame_length) = NonZero::new(frame_length) {
-            let wave = inferer
-                .sf_decode_v1(frame_phonemes, f0s, volumes, options.cancellable)
-                .await
-                .map_err(|mut err| {
-                    if let crate::Error(ErrorRepr::RunModel { note, .. }) = &mut err {
-                        assert!(note.is_none());
-                        *note = (frame_audio_query.f0.len()
-                            != frame_audio_query.total_frame_length()
-                            || frame_audio_query.volume.len()
-                                != frame_audio_query.total_frame_length())
-                        .then_some(
-                            "おそらく`f0`または`volume`の長さが、\
-                             `frame_length`の合計値と異なるためです",
-                        );
-                    }
-                    err
-                })?
-                .into_vec();
+            let wave = match inferer {
+                MaybeLegacyInferer::Legacy(inferer) => {
+                    inferer
+                        .sf_decode_v1(frame_phonemes, f0s, volumes, options.cancellable)
+                        .await
+                }
+                MaybeLegacyInferer::Modern(_) => {
+                    unimplemented!(
+                        "`frame_decode_v2` operations are \
+                         currently for VOICEVOX ENGINE's internal use only",
+                    );
+                }
+            }
+            .map_err(|mut err| {
+                if let crate::Error(ErrorRepr::RunModel { note, .. }) = &mut err {
+                    assert!(note.is_none());
+                    *note = (frame_audio_query.f0.len() != frame_audio_query.total_frame_length()
+                        || frame_audio_query.volume.len()
+                            != frame_audio_query.total_frame_length())
+                    .then_some(
+                        "おそらく`f0`または`volume`の長さが、\
+                         `frame_length`の合計値と異なるためです",
+                    );
+                }
+                err
+            })?
+            .into_vec();
 
             let actual_sampling_rate =
                 estimate_actual_sampling_rate(wave.len(), frame_length, "sf_decode")?;
@@ -1300,18 +1305,25 @@ impl<A: infer::AsyncExt, R: InferenceRuntime>
         phonemes_by_frame: Array1<i64>,
         keys_by_frame: Array1<i64>,
     ) -> crate::Result<Vec<PositiveFinite<f32>>> {
-        let Self::Legacy(inferer) = self else {
-            unimplemented!("operations for `singing_teacher_v2` are not yet implemented");
-        };
         if phonemes_by_frame.is_empty() && keys_by_frame.is_empty() {
             return Ok(vec![]);
         }
 
-        // TODO: typed_floatsにissueかPRを出しに行き、スライス変換かbytemuck対応を入れてもらう
+        let f0s = match self {
+            Self::Legacy(inferer) => {
+                inferer
+                    .predict_sing_f0_v1(phonemes_by_frame, keys_by_frame)
+                    .await
+            }
+            Self::Modern(_) => {
+                unimplemented!(
+                    "`singing_teacher_v2` operations are \
+                     currently for VOICEVOX ENGINE's internal use only",
+                );
+            }
+        }?;
 
-        let f0s = inferer
-            .predict_sing_f0_v1(phonemes_by_frame, keys_by_frame)
-            .await?;
+        // TODO: typed_floatsにissueかPRを出しに行き、スライス変換かbytemuck対応を入れてもらう
 
         ensure_positive_finite(&f0s.into_vec(), |invalid| {
             anyhow!("`predict_sing_f0` returned an array that contains: {invalid}")
@@ -1324,9 +1336,6 @@ impl<A: infer::AsyncExt, R: InferenceRuntime>
         keys_by_frame: Array1<i64>,
         f0s: &[PositiveFinite<f32>],
     ) -> crate::Result<Vec<NonNaNFinite<f32>>> {
-        let Self::Legacy(inferer) = self else {
-            unimplemented!("operations for `singing_teacher_v2` are not yet implemented");
-        };
         if phonemes_by_frame.is_empty() && keys_by_frame.is_empty() && f0s.is_empty() {
             return Ok(vec![]);
         }
@@ -1335,9 +1344,19 @@ impl<A: infer::AsyncExt, R: InferenceRuntime>
 
         let f0s = f0s.iter().copied().map(Into::into).collect();
 
-        let volumes = inferer
-            .predict_sing_volume_v1(phonemes_by_frame, keys_by_frame, f0s)
-            .await?;
+        let volumes = match self {
+            Self::Legacy(inferer) => {
+                inferer
+                    .predict_sing_volume_v1(phonemes_by_frame, keys_by_frame, f0s)
+                    .await
+            }
+            Self::Modern(_) => {
+                unimplemented!(
+                    "`singing_teacher_v2` operations are \
+                     currently for VOICEVOX ENGINE's internal use only",
+                );
+            }
+        }?;
 
         ensure_non_nan_finite(&volumes.into_vec(), |invalid| {
             anyhow!("`predict_sing_volume` returned an array that contains: {invalid}")
