@@ -12,7 +12,7 @@ use itertools::{Itertools as _, iproduct};
 use thiserror::Error;
 
 use crate::{
-    Result, StyleType,
+    StyleType,
     error::{
         ApiNameInErrorMessages, ApiNamesInErrorMessages, ErrorRepr, LoadModelError,
         LoadModelErrorKind, LoadModelResult,
@@ -135,7 +135,7 @@ impl<R: InferenceRuntime> Status<R> {
         model_header: &VoiceModelHeader,
         model_contents: &InferenceDomainMap<ModelBytesWithInnerVoiceIdsByDomain>,
         on_existing: OnExistingVoiceModelId,
-    ) -> Result<()> {
+    ) -> crate::Result<()> {
         self.loaded_models
             .lock()
             .unwrap()
@@ -157,7 +157,7 @@ impl<R: InferenceRuntime> Status<R> {
         Ok(())
     }
 
-    pub(crate) fn unload_model(&self, voice_model_id: VoiceModelId) -> Result<()> {
+    pub(crate) fn unload_model(&self, voice_model_id: VoiceModelId) -> crate::Result<()> {
         self.loaded_models.lock().unwrap().remove(voice_model_id)
     }
 
@@ -172,7 +172,7 @@ impl<R: InferenceRuntime> Status<R> {
     pub(crate) fn inferer<A, Ds: InferenceDomainCandidates>(
         &self,
         style_id: StyleId,
-    ) -> Result<Ds::Output<A, R>> {
+    ) -> crate::Result<Ds::Output<A, R>> {
         Ds::inferer::<A, R>(&self.loaded_models.lock().unwrap(), style_id)
     }
 
@@ -329,7 +329,7 @@ impl<R: InferenceRuntime> LoadedModels<R> {
         model_header: &VoiceModelHeader,
         session_sets_with_inner_ids: InferenceDomainMap<SessionSetsWithInnerVoiceIdsByDomain<R>>,
         on_existing: OnExistingVoiceModelId,
-    ) -> Result<()> {
+    ) -> crate::Result<()> {
         self.ensure_acceptable(model_header, on_existing)?;
 
         let entry = self.0.entry(model_header.manifest.id);
@@ -356,7 +356,7 @@ impl<R: InferenceRuntime> LoadedModels<R> {
         }
     }
 
-    fn remove(&mut self, model_id: VoiceModelId) -> Result<()> {
+    fn remove(&mut self, model_id: VoiceModelId) -> crate::Result<()> {
         if self.0.shift_remove(&model_id).is_none() {
             return Err(ErrorRepr::ModelNotFound { model_id }.into());
         }
@@ -401,7 +401,7 @@ pub(crate) trait InferenceDomainCandidates {
     fn inferer<A, R: InferenceRuntime>(
         loaded_models: &LoadedModels<R>,
         style_id: StyleId,
-    ) -> Result<Self::Output<A, R>>;
+    ) -> crate::Result<Self::Output<A, R>>;
 }
 
 impl<D: InferenceDomainExt> InferenceDomainCandidates for D {
@@ -410,7 +410,7 @@ impl<D: InferenceDomainExt> InferenceDomainCandidates for D {
     fn inferer<A, R: InferenceRuntime>(
         loaded_models: &LoadedModels<R>,
         style_id: StyleId,
-    ) -> Result<Self::Output<A, R>> {
+    ) -> crate::Result<Self::Output<A, R>> {
         loaded_models.inferer::<A, D>(style_id).ok_or_else(|| {
             loaded_models
                 .style_not_found_error(style_id, D::style_types().clone())
@@ -425,7 +425,7 @@ impl<D1: InferenceDomainExt, D2: InferenceDomainExt> InferenceDomainCandidates f
     fn inferer<A, R: InferenceRuntime>(
         loaded_models: &LoadedModels<R>,
         style_id: StyleId,
-    ) -> Result<Self::Output<A, R>> {
+    ) -> crate::Result<Self::Output<A, R>> {
         loaded_models
             .inferer::<A, D1>(style_id)
             .map(MaybeLegacyInferer::Legacy)

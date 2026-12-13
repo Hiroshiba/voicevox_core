@@ -22,7 +22,7 @@ const LOOP_LIMIT: usize = 300;
 #[error("入力テキストをAquesTalk風記法としてパースすることに失敗しました: {_0}")]
 pub(crate) struct KanaParseError(String);
 
-type KanaParseResult<T> = std::result::Result<T, KanaParseError>;
+type KanaParseResult<T> = Result<T, KanaParseError>;
 
 static TEXT2MORA_WITH_UNVOICE: LazyLock<HashMap<String, ValidatedMora<'static>>> =
     LazyLock::new(|| {

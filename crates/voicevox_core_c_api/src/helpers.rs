@@ -92,7 +92,7 @@ pub(crate) fn display_error(err: &impl std::error::Error) {
     .for_each(|msg| error!("{msg}"));
 }
 
-pub(crate) type CApiResult<T> = std::result::Result<T, CApiError>;
+pub(crate) type CApiResult<T> = Result<T, CApiError>;
 
 #[derive(Error, Debug)]
 pub(crate) enum CApiError {

@@ -14,7 +14,7 @@ use easy_ext::ext;
 use ref_cast::ref_cast_custom;
 use voicevox_core::{
     __internal::interop::{AudioFeatureOutOfBoundsError, AudioFeatureSliceExt as _},
-    AudioFeatureSlice, CharacterMeta, Result, VoiceModelId,
+    AudioFeatureSlice, CharacterMeta, VoiceModelId,
 };
 
 use crate::{
@@ -80,7 +80,9 @@ macro_rules! to_cstr {
 use to_cstr;
 
 impl OpenJtalkRc {
-    pub(crate) fn new(open_jtalk_dic_dir: impl AsRef<Utf8Path>) -> Result<NonNull<Self>> {
+    pub(crate) fn new(
+        open_jtalk_dic_dir: impl AsRef<Utf8Path>,
+    ) -> voicevox_core::Result<NonNull<Self>> {
         let body = voicevox_core::blocking::OpenJtalk::new(open_jtalk_dic_dir)?;
         Ok(<Self as CApiObject>::new(body))
     }
@@ -94,7 +96,7 @@ impl VoicevoxSynthesizer {
             acceleration_mode,
             cpu_num_threads,
         }: VoicevoxInitializeOptions,
-    ) -> Result<NonNull<Self>> {
+    ) -> voicevox_core::Result<NonNull<Self>> {
         let body = voicevox_core::blocking::Synthesizer::builder(&onnxruntime.0)
             .text_analyzer(open_jtalk.body().clone())
             .acceleration_mode(acceleration_mode.into())
@@ -122,7 +124,7 @@ impl *const VoicevoxSynthesizer {
         Ok(())
     }
 
-    pub(crate) fn unload_voice_model(self, model_id: VoiceModelId) -> Result<()> {
+    pub(crate) fn unload_voice_model(self, model_id: VoiceModelId) -> voicevox_core::Result<()> {
         self.body().unload_voice_model(model_id)?;
         Ok(())
     }
@@ -133,7 +135,7 @@ impl *const VoicevoxSynthesizer {
 }
 
 impl VoicevoxVoiceModelFile {
-    pub(crate) fn open(path: impl AsRef<Path>) -> Result<NonNull<Self>> {
+    pub(crate) fn open(path: impl AsRef<Path>) -> voicevox_core::Result<NonNull<Self>> {
         let model = voicevox_core::blocking::VoiceModelFile::open(path)?;
         Ok(Self::new(model))
     }

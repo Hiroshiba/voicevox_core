@@ -10,7 +10,7 @@ use serde::{
     de::{self, Error as _, Unexpected},
 };
 
-use crate::{error::ErrorRepr, result::Result};
+use crate::error::ErrorRepr;
 
 use super::{
     super::text::{hankaku_zenkaku, katakana},
@@ -46,7 +46,7 @@ pub struct UserDictWord {
 }
 
 impl<'de> Deserialize<'de> for UserDictWord {
-    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
     where
         D: serde::Deserializer<'de>,
     {
@@ -109,7 +109,7 @@ impl<'de> Deserialize<'de> for UserDictWord {
 }
 
 impl Serialize for UserDictWord {
-    fn serialize<S>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error>
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
     where
         S: Serializer,
     {
@@ -192,7 +192,7 @@ impl UserDictWordPriority {
     /// 与えられた値が`10`を超過する場合[`ErrorKind::InvalidWord`]を表すエラーを返す。
     ///
     /// [`ErrorKind::InvalidWord`]: crate::ErrorKind::InvalidWord
-    pub fn new(value: u8) -> Result<Self> {
+    pub fn new(value: u8) -> crate::Result<Self> {
         Self::__new(value).ok_or_else(|| {
             ErrorRepr::InvalidWord(InvalidWordError::PriorityOutOfBounds {
                 is_validation_of_whole_word: false,
@@ -231,7 +231,7 @@ impl Default for UserDictWordPriority {
 impl FromStr for UserDictWordPriority {
     type Err = crate::Error;
 
-    fn from_str(s: &str) -> std::result::Result<Self, Self::Err> {
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
         s.parse()
             .ok()
             .and_then(Self::__new)
@@ -252,7 +252,7 @@ impl FromStr for UserDictWordPriority {
 impl TryFrom<u8> for UserDictWordPriority {
     type Error = crate::Error;
 
-    fn try_from(value: u8) -> std::result::Result<Self, Self::Error> {
+    fn try_from(value: u8) -> Result<Self, Self::Error> {
         Self::new(value)
     }
 }
@@ -274,7 +274,7 @@ impl TryFrom<u8> for UserDictWordPriority {
 impl TryFrom<T> for UserDictWordPriority {
     type Error = crate::Error;
 
-    fn try_from(value: T) -> std::result::Result<Self, Self::Error> {
+    fn try_from(value: T) -> Result<Self, Self::Error> {
         let value = value
             .try_into()
             .map_err(|_| InvalidWordError::PriorityOutOfBounds {
@@ -286,7 +286,7 @@ impl TryFrom<T> for UserDictWordPriority {
 }
 
 impl<'de> Deserialize<'de> for UserDictWordPriority {
-    fn deserialize<D>(deserializer: D) -> std::result::Result<Self, D::Error>
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
     where
         D: Deserializer<'de>,
     {
@@ -318,7 +318,7 @@ impl<'de> Deserialize<'de> for UserDictWordPriority {
                 [ i64 ] [ |v| u8::try_from(v).ok() ] [ |v| Unexpected::Signed(i64::from(v)) ];
             )]
             paste! {
-                fn [<visit_ T>] <E>(self, v: T) -> std::result::Result<Self::Value, E>
+                fn [<visit_ T>] <E>(self, v: T) -> Result<Self::Value, E>
                 where
                     E: de::Error,
                 {
@@ -400,7 +400,7 @@ impl InvalidWordError {
     const BASE_MSG: &'static str = "ユーザー辞書の単語のバリデーションに失敗しました";
 }
 
-type InvalidWordResult<T> = std::result::Result<T, InvalidWordError>;
+type InvalidWordResult<T> = Result<T, InvalidWordError>;
 
 pub const DEFAULT_WORD_TYPE: UserDictWordType = UserDictWordType::CommonNoun;
 
@@ -419,7 +419,7 @@ impl UserDictWord {
         accent_type: usize,
         word_type: UserDictWordType,
         priority: UserDictWordPriority,
-    ) -> Result<Self> {
+    ) -> crate::Result<Self> {
         validate_pronunciation(&pronunciation)?;
         let mora_count = calculate_mora_count(&pronunciation, accent_type)?;
         Ok(Self {

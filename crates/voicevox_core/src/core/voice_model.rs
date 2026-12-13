@@ -529,7 +529,7 @@ impl InferenceDomainMap<ManifestDomains> {
     /// `Status`はこのバリデーションを信頼し、`InferenceDomain`の不足時に[`StyleNotFoundError`]を出す。
     ///
     /// [`StyleNotFoundError`]: super::status::StyleNotFoundError
-    fn check_acceptable(&self, metas: &[CharacterMeta]) -> std::result::Result<(), StyleType> {
+    fn check_acceptable(&self, metas: &[CharacterMeta]) -> Result<(), StyleType> {
         let err = metas
             .iter()
             .flat_map(|CharacterMeta { styles, .. }| styles)
@@ -641,7 +641,7 @@ pub(crate) mod nonblocking {
         path::Path,
     };
 
-    use crate::{Result, VoiceModelMeta, assert::assert_send_sync, asyncs::BlockingThreadPool};
+    use crate::{VoiceModelMeta, assert::assert_send_sync, asyncs::BlockingThreadPool};
 
     use super::{Inner, VoiceModelId};
 
@@ -659,7 +659,7 @@ pub(crate) mod nonblocking {
 
     impl self::VoiceModelFile {
         /// VVMファイルを開く。
-        pub async fn open(path: impl AsRef<Path>) -> Result<Self> {
+        pub async fn open(path: impl AsRef<Path>) -> crate::Result<Self> {
             Inner::open(path).await.map(Self)
         }
 
@@ -733,7 +733,7 @@ mod tests {
     fn check_acceptable_works(
         #[case] manifest: &InferenceDomainMap<ManifestDomains>,
         #[case] metas: &[CharacterMeta],
-        #[case] expected: std::result::Result<(), ()>,
+        #[case] expected: Result<(), ()>,
     ) {
         let actual = manifest.check_acceptable(metas).map_err(|_| ());
         assert_eq!(expected, actual);

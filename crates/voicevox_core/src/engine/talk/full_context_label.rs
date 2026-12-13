@@ -34,8 +34,6 @@ enum ErrorKind {
     TooLongMora,
 }
 
-type Result<T> = std::result::Result<T, FullContextLabelError>;
-
 /// # Panics
 ///
 /// 解析結果が次の場合にパニックする。
@@ -45,7 +43,7 @@ type Result<T> = std::result::Result<T, FullContextLabelError>;
 pub(super) fn extract_full_context_label(
     open_jtalk: &impl FullcontextExtractor,
     text: impl AsRef<str>,
-) -> Result<Vec<AccentPhrase>> {
+) -> Result<Vec<AccentPhrase>, FullContextLabelError> {
     let labels = open_jtalk
         .extract_fullcontext(text.as_ref())
         .map_err(|source| FullContextLabelError {
@@ -56,7 +54,7 @@ pub(super) fn extract_full_context_label(
     let parsed_labels = labels
         .into_iter()
         .map(|s| Label::from_str(&s))
-        .collect::<std::result::Result<Vec<_>, _>>()
+        .collect::<Result<Vec<_>, _>>()
         .map_err(|source| FullContextLabelError {
             context: ErrorKind::Jlabel,
             source: Some(source.into()),
@@ -72,9 +70,7 @@ pub(super) fn extract_full_context_label(
 ///
 /// - アクセント位置として`0`が存在する。
 /// - [`generate_moras`]のパニック条件を満たす。
-fn generate_accent_phrases(
-    utterance: &[Label],
-) -> std::result::Result<Vec<AccentPhrase>, ErrorKind> {
+fn generate_accent_phrases(utterance: &[Label]) -> Result<Vec<AccentPhrase>, ErrorKind> {
     let mut accent_phrases = Vec::with_capacity(
         utterance
             .first()
@@ -136,7 +132,7 @@ fn generate_accent_phrases(
 /// # Panics
 ///
 /// 母音にあたる[`Label`]の[`jlabel::Phoneme::c`]が`None`か、あるいは[`NonConsonant`]にあてはまらなければパニックする。
-fn generate_moras(accent_phrase: &[Label]) -> std::result::Result<Vec<crate::Mora>, ErrorKind> {
+fn generate_moras(accent_phrase: &[Label]) -> Result<Vec<crate::Mora>, ErrorKind> {
     let mut moras = Vec::with_capacity(accent_phrase.len());
 
     let split = accent_phrase.chunk_by(|a, b| a.mora == b.mora);
@@ -180,10 +176,7 @@ fn generate_moras(accent_phrase: &[Label]) -> std::result::Result<Vec<crate::Mor
 /// # Panics
 ///
 /// `vowel.phoneme.c`が`None`か、あるいは[`NonConsonant`]にあてはまらなければパニックする。
-fn generate_mora(
-    consonant: Option<&Label>,
-    vowel: &Label,
-) -> std::result::Result<crate::Mora, ErrorKind> {
+fn generate_mora(consonant: Option<&Label>, vowel: &Label) -> Result<crate::Mora, ErrorKind> {
     let consonant = consonant.and_then(|c| c.phoneme.c.as_deref());
     let vowel = vowel.phoneme.c.as_deref().unwrap();
     Ok(crate::Mora {

@@ -9,6 +9,7 @@ use enum_map::enum_map;
 use futures_core::{FusedStream, Stream};
 use futures_lite::FutureExt as _;
 use futures_util::TryFutureExt as _;
+use ndarray::{Array1, Array2};
 use std::{
     fmt::{self, Debug},
     iter,
@@ -23,8 +24,8 @@ use tracing::{info, warn};
 use typed_floats::{NonNaNFinite, PositiveFinite, tf32};
 
 use crate::{
-    AccentPhrase, AudioFeatureSlice, AudioQuery, OnExistingVoiceModelId, Result, StyleId,
-    VoiceModelId, VoiceModelMeta,
+    AccentPhrase, AudioFeatureSlice, AudioQuery, OnExistingVoiceModelId, StyleId, VoiceModelId,
+    VoiceModelMeta,
     asyncs::{Async, BlockingThreadPool, SingleTasked},
     audio_feature::AudioFeature,
     collections::{NonEmptyIterator as _, NonEmptySlice, NonEmptyVec},
@@ -264,7 +265,7 @@ impl<T, A: AsyncExt> Inner<T, A> {
         onnxruntime: &'static crate::blocking::Onnxruntime,
         text_analyzer: T,
         options: &InitializeOptions,
-    ) -> Result<Self> {
+    ) -> crate::Result<Self> {
         #[cfg(windows)]
         list_windows_video_cards();
 
@@ -409,7 +410,7 @@ trait AsInner {
         .await
     }
 
-    fn unload_voice_model(&self, voice_model_id: VoiceModelId) -> Result<()> {
+    fn unload_voice_model(&self, voice_model_id: VoiceModelId) -> crate::Result<()> {
         self.status().unload_model(voice_model_id)
     }
 
@@ -430,7 +431,7 @@ trait AsInner {
         audio_query: &AudioQuery,
         style_id: StyleId,
         options: &SynthesisOptions<Self::Async>,
-    ) -> Result<AudioFeature> {
+    ) -> crate::Result<AudioFeature> {
         let Saturating(frame_length) = audio_query
             .frame_length()
             .enable_interrogative_upspeak(options.enable_interrogative_upspeak)
@@ -442,7 +443,7 @@ trait AsInner {
     }
 
     // ここで`impl Into<…>`を要求すると、futureが`Send`ではなくなってしまうらしい。
-    async fn render(&self, audio: AudioFeatureSlice<'_>) -> Result<Vec<u8>> {
+    async fn render(&self, audio: AudioFeatureSlice<'_>) -> crate::Result<Vec<u8>> {
         self.inferer::<StreamingTalkDomain>(audio.style_id())?
             .render(audio)
             .await
@@ -453,7 +454,7 @@ trait AsInner {
         audio_query: &AudioQuery,
         style_id: StyleId,
         options: &SynthesisOptions<Self::Async>,
-    ) -> Result<Vec<u8>> {
+    ) -> crate::Result<Vec<u8>> {
         let audio_query = &audio_query.to_validated()?;
         self.inferer::<(TalkDomain, StreamingTalkDomain)>(style_id)?
             .synthesis(audio_query, options)
@@ -464,7 +465,7 @@ trait AsInner {
         &self,
         kana: &str,
         style_id: StyleId,
-    ) -> Result<Vec<AccentPhrase>> {
+    ) -> crate::Result<Vec<AccentPhrase>> {
         let accent_phrases = parse_kana(kana)?;
         self.inferer::<(TalkDomain, StreamingTalkDomain)>(style_id)?
             .replace_mora_data(accent_phrases)
@@ -476,11 +477,11 @@ trait AsInner {
         &self,
         accent_phrases: &[AccentPhrase],
         style_id: StyleId,
-    ) -> Result<Vec<AccentPhrase>> {
+    ) -> crate::Result<Vec<AccentPhrase>> {
         let accent_phrases = accent_phrases
             .iter()
             .map(AccentPhrase::to_validated)
-            .collect::<std::result::Result<Vec<_>, _>>()?;
+            .collect::<Result<Vec<_>, _>>()?;
 
         self.inferer::<(TalkDomain, StreamingTalkDomain)>(style_id)?
             .replace_mora_data(accent_phrases)
@@ -492,11 +493,11 @@ trait AsInner {
         &self,
         accent_phrases: &[AccentPhrase],
         style_id: StyleId,
-    ) -> Result<Vec<AccentPhrase>> {
+    ) -> crate::Result<Vec<AccentPhrase>> {
         let accent_phrases = accent_phrases
             .iter()
             .map(AccentPhrase::to_validated)
-            .collect::<std::result::Result<Vec<_>, _>>()?;
+            .collect::<Result<Vec<_>, _>>()?;
 
         self.inferer::<(TalkDomain, StreamingTalkDomain)>(style_id)?
             .replace_phoneme_length(accent_phrases)
@@ -508,11 +509,11 @@ trait AsInner {
         &self,
         accent_phrases: &[AccentPhrase],
         style_id: StyleId,
-    ) -> Result<Vec<AccentPhrase>> {
+    ) -> crate::Result<Vec<AccentPhrase>> {
         let accent_phrases = accent_phrases
             .iter()
             .map(AccentPhrase::to_validated)
-            .collect::<std::result::Result<Vec<_>, _>>()?;
+            .collect::<Result<Vec<_>, _>>()?;
 
         self.inferer::<(TalkDomain, StreamingTalkDomain)>(style_id)?
             .replace_mora_pitch(accent_phrases)
@@ -524,7 +525,7 @@ trait AsInner {
         &self,
         kana: &str,
         style_id: StyleId,
-    ) -> Result<AudioQuery> {
+    ) -> crate::Result<AudioQuery> {
         let accent_phrases = parse_kana(kana)?;
         let mut audio_query = self
             .inferer::<(TalkDomain, StreamingTalkDomain)>(style_id)?
@@ -546,7 +547,7 @@ trait AsInner {
         kana: &str,
         style_id: StyleId,
         options: &TtsOptions<Self::Async>,
-    ) -> Result<Vec<u8>> {
+    ) -> crate::Result<Vec<u8>> {
         let accent_phrases = parse_kana(kana)?;
         self.inferer::<(TalkDomain, StreamingTalkDomain)>(style_id)?
             .tts_from_analyzed(accent_phrases, options)
@@ -557,7 +558,7 @@ trait AsInner {
         &self,
         text: &str,
         style_id: StyleId,
-    ) -> Result<Vec<AccentPhrase>>
+    ) -> crate::Result<Vec<AccentPhrase>>
     where
         Self::TextAnalyzer: crate::nonblocking::TextAnalyzer,
     {
@@ -569,7 +570,7 @@ trait AsInner {
         Ok(accent_phrases.into_iter().map(Into::into).collect())
     }
 
-    async fn create_audio_query(&self, text: &str, style_id: StyleId) -> Result<AudioQuery>
+    async fn create_audio_query(&self, text: &str, style_id: StyleId) -> crate::Result<AudioQuery>
     where
         Self::TextAnalyzer: crate::nonblocking::TextAnalyzer,
     {
@@ -585,7 +586,7 @@ trait AsInner {
         text: &str,
         style_id: StyleId,
         options: &TtsOptions<Self::Async>,
-    ) -> Result<Vec<u8>>
+    ) -> crate::Result<Vec<u8>>
     where
         Self::TextAnalyzer: crate::nonblocking::TextAnalyzer,
     {
@@ -599,7 +600,7 @@ trait AsInner {
         &self,
         score: &Score,
         style_id: StyleId,
-    ) -> Result<FrameAudioQuery> {
+    ) -> crate::Result<FrameAudioQuery> {
         let ValidatedScore { notes } = &score.try_into()?;
 
         let ConsonantLengthsFeature {
@@ -685,7 +686,7 @@ trait AsInner {
         score: &Score,
         frame_audio_query: &FrameAudioQuery,
         style_id: StyleId,
-    ) -> Result<Vec<PositiveFinite<f32>>> {
+    ) -> crate::Result<Vec<PositiveFinite<f32>>> {
         let ValidatedScore { notes } = score.try_into()?;
         frame_audio_query.validate();
 
@@ -704,7 +705,7 @@ trait AsInner {
         score: &Score,
         frame_audio_query: &FrameAudioQuery,
         style_id: StyleId,
-    ) -> Result<Vec<NonNaNFinite<f32>>> {
+    ) -> crate::Result<Vec<NonNaNFinite<f32>>> {
         let ValidatedScore { notes } = score.try_into()?;
         frame_audio_query.validate();
 
@@ -737,7 +738,7 @@ trait AsInner {
         frame_audio_query: &FrameAudioQuery,
         style_id: StyleId,
         options: &SynthesisOptions<Self::Async>,
-    ) -> Result<Vec<u8>> {
+    ) -> crate::Result<Vec<u8>> {
         frame_audio_query.validate();
 
         frame_audio_query.warn_for_f0_len();
@@ -785,7 +786,7 @@ trait AsInner {
     fn inferer<Ds: InferenceDomainCandidates>(
         &self,
         style_id: StyleId,
-    ) -> Result<Ds::Output<Self::Async, crate::blocking::Onnxruntime>> {
+    ) -> crate::Result<Ds::Output<Self::Async, crate::blocking::Onnxruntime>> {
         self.status().inferer::<Self::Async, Ds>(style_id)
     }
 }
@@ -832,7 +833,7 @@ impl<A: infer::AsyncExt, R: InferenceRuntime>
         &self,
         accent_phrases: Vec<ValidatedAccentPhrase<'_>>,
         options: &TtsOptions<A>,
-    ) -> Result<Vec<u8>> {
+    ) -> crate::Result<Vec<u8>> {
         let audio_query = &self
             .create_audio_query_from_analyzed(accent_phrases)
             .await?;
@@ -843,7 +844,7 @@ impl<A: infer::AsyncExt, R: InferenceRuntime>
     async fn create_audio_query_from_analyzed<'a>(
         &self,
         accent_phrases: Vec<ValidatedAccentPhrase<'a>>,
-    ) -> Result<ValidatedAudioQuery<'a>> {
+    ) -> crate::Result<ValidatedAudioQuery<'a>> {
         let accent_phrases = self.replace_mora_data(accent_phrases).await?;
         Ok(accent_phrases.into())
     }
@@ -851,7 +852,7 @@ impl<A: infer::AsyncExt, R: InferenceRuntime>
     async fn replace_mora_data<'a>(
         &self,
         accent_phrases: Vec<ValidatedAccentPhrase<'a>>,
-    ) -> Result<Vec<ValidatedAccentPhrase<'a>>> {
+    ) -> crate::Result<Vec<ValidatedAccentPhrase<'a>>> {
         let accent_phrases = self.replace_phoneme_length(accent_phrases).await?;
         self.replace_mora_pitch(accent_phrases).await
     }
@@ -859,7 +860,7 @@ impl<A: infer::AsyncExt, R: InferenceRuntime>
     async fn replace_phoneme_length<'a>(
         &self,
         mut accent_phrases: Vec<ValidatedAccentPhrase<'a>>,
-    ) -> Result<Vec<ValidatedAccentPhrase<'a>>> {
+    ) -> crate::Result<Vec<ValidatedAccentPhrase<'a>>> {
         let (_, phoneme_data_list) = initial_process(&accent_phrases);
 
         let (_, _, vowel_indexes_data) = split_mora(&phoneme_data_list);
@@ -884,7 +885,7 @@ impl<A: infer::AsyncExt, R: InferenceRuntime>
     async fn replace_mora_pitch<'a>(
         &self,
         mut accent_phrases: Vec<ValidatedAccentPhrase<'a>>,
-    ) -> Result<Vec<ValidatedAccentPhrase<'a>>> {
+    ) -> crate::Result<Vec<ValidatedAccentPhrase<'a>>> {
         let (_, phoneme_data_list) = initial_process(&accent_phrases);
 
         let (consonant_phoneme_data_list, vowel_phoneme_data_list, _) =
@@ -955,7 +956,7 @@ impl<A: infer::AsyncExt, R: InferenceRuntime>
         &self,
         audio_query: &ValidatedAudioQuery<'_>,
         options: &SynthesisOptions<A>,
-    ) -> Result<Vec<u8>> {
+    ) -> crate::Result<Vec<u8>> {
         let DecoderFeature { f0, phoneme } =
             audio_query.decoder_feature(options.enable_interrogative_upspeak);
         let length = f0.len();
@@ -978,7 +979,7 @@ impl<A: infer::AsyncExt, R: InferenceRuntime>
     /// モデル`predict_duration`を実行して、出力をチェックする。
     async fn predict_duration(
         &self,
-        phoneme_vector: ndarray::Array1<i64>,
+        phoneme_vector: Array1<i64>,
     ) -> crate::Result<Vec<PositiveFinite<f32>>> {
         // `TalkDomain`と`StreamingTalkDomain`の両方がある場合、`TalkDomain`を優先
         let output = match self {
@@ -1023,13 +1024,13 @@ impl<A: infer::AsyncExt, R: InferenceRuntime>
     async fn predict_intonation(
         &self,
         length: usize,
-        vowel_phoneme_vector: ndarray::Array1<i64>,
-        consonant_phoneme_vector: ndarray::Array1<i64>,
-        start_accent_vector: ndarray::Array1<i64>,
-        end_accent_vector: ndarray::Array1<i64>,
-        start_accent_phrase_vector: ndarray::Array1<i64>,
-        end_accent_phrase_vector: ndarray::Array1<i64>,
-    ) -> Result<Vec<NonNaNFinite<f32>>> {
+        vowel_phoneme_vector: Array1<i64>,
+        consonant_phoneme_vector: Array1<i64>,
+        start_accent_vector: Array1<i64>,
+        end_accent_vector: Array1<i64>,
+        start_accent_phrase_vector: Array1<i64>,
+        end_accent_phrase_vector: Array1<i64>,
+    ) -> crate::Result<Vec<NonNaNFinite<f32>>> {
         let output = match self {
             Self::Legacy(inferer) => {
                 let talk::PredictIntonationOutput { f0_list } = inferer
@@ -1080,8 +1081,8 @@ impl<A: infer::AsyncExt, R: InferenceRuntime>
         &self,
         length: usize,
         phoneme_size: usize,
-        f0: ndarray::Array1<f32>,
-        phoneme_vector: ndarray::Array1<f32>,
+        f0: Array1<f32>,
+        phoneme_vector: Array1<f32>,
         cancellable: A::Cancellable,
     ) -> crate::Result<Vec<f32>> {
         match self {
@@ -1136,7 +1137,7 @@ impl<A: infer::AsyncExt, R: InferenceRuntime> Inferer<A, R, StreamingTalkDomain>
         expected_frame_length: usize,
         style_id: StyleId,
         options: &SynthesisOptions<A>,
-    ) -> Result<AudioFeature> {
+    ) -> crate::Result<AudioFeature> {
         let DecoderFeature { f0, phoneme } =
             audio_query.decoder_feature(options.enable_interrogative_upspeak);
 
@@ -1161,7 +1162,7 @@ impl<A: infer::AsyncExt, R: InferenceRuntime> Inferer<A, R, StreamingTalkDomain>
     }
 
     /// `audio.style_id()`は使わない。
-    async fn render(&self, audio: AudioFeatureSlice<'_>) -> Result<Vec<u8>> {
+    async fn render(&self, audio: AudioFeatureSlice<'_>) -> crate::Result<Vec<u8>> {
         // TODO: 44.1kHzなどの対応
         let spec = audio.segment_with_margin().to_owned();
         let RenderAudioSegmentOutput {
@@ -1187,9 +1188,9 @@ impl<A: infer::AsyncExt, R: InferenceRuntime> Inferer<A, R, StreamingTalkDomain>
         &self,
         length: usize,
         phoneme_size: usize,
-        f0: ndarray::Array1<f32>,
-        phoneme_vector: ndarray::Array1<f32>,
-    ) -> Result<Box<[[f32; AUDIO_FEATURE_BINS]]>> {
+        f0: Array1<f32>,
+        phoneme_vector: Array1<f32>,
+    ) -> crate::Result<Box<[[f32; AUDIO_FEATURE_BINS]]>> {
         let (length_with_padding, f0_with_padding, phoneme_with_padding) = pad_decoder_feature(
             f0,
             phoneme_vector
@@ -1261,10 +1262,7 @@ impl<A: infer::AsyncExt, R: InferenceRuntime> Inferer<A, R, StreamingTalkDomain>
     }
 
     /// モデル`render_audio_segment`を実行する。
-    async fn render_audio_segment(
-        &self,
-        spec: ndarray::Array2<f32>,
-    ) -> Result<ndarray::Array1<f32>> {
+    async fn render_audio_segment(&self, spec: Array2<f32>) -> crate::Result<Array1<f32>> {
         let RenderAudioSegmentOutput { wave } = self
             .run(
                 |_| RenderAudioSegmentInput { spec },
@@ -1278,9 +1276,9 @@ impl<A: infer::AsyncExt, R: InferenceRuntime> Inferer<A, R, StreamingTalkDomain>
 impl<A: infer::AsyncExt, R: InferenceRuntime> Inferer<A, R, SingingTeacherDomain> {
     async fn create_sing_frame_f0_from_arrays(
         &self,
-        phonemes_by_frame: ndarray::Array1<i64>,
-        keys_by_frame: ndarray::Array1<i64>,
-    ) -> Result<Vec<PositiveFinite<f32>>> {
+        phonemes_by_frame: Array1<i64>,
+        keys_by_frame: Array1<i64>,
+    ) -> crate::Result<Vec<PositiveFinite<f32>>> {
         if phonemes_by_frame.is_empty() && keys_by_frame.is_empty() {
             return Ok(vec![]);
         }
@@ -1298,10 +1296,10 @@ impl<A: infer::AsyncExt, R: InferenceRuntime> Inferer<A, R, SingingTeacherDomain
 
     async fn create_sing_frame_volume_from_arrays(
         &self,
-        phonemes_by_frame: ndarray::Array1<i64>,
-        keys_by_frame: ndarray::Array1<i64>,
+        phonemes_by_frame: Array1<i64>,
+        keys_by_frame: Array1<i64>,
         f0s: &[PositiveFinite<f32>],
-    ) -> Result<Vec<NonNaNFinite<f32>>> {
+    ) -> crate::Result<Vec<NonNaNFinite<f32>>> {
         if phonemes_by_frame.is_empty() && keys_by_frame.is_empty() && f0s.is_empty() {
             return Ok(vec![]);
         }
@@ -1322,10 +1320,10 @@ impl<A: infer::AsyncExt, R: InferenceRuntime> Inferer<A, R, SingingTeacherDomain
     /// モデル`predict_sing_consonant_length`を実行し、出力を`Array1`にsqueezeする。
     async fn predict_sing_consonant_length(
         &self,
-        consonant: ndarray::Array1<i64>,
-        vowel: ndarray::Array1<i64>,
-        note_duration: ndarray::Array1<i64>,
-    ) -> Result<ndarray::Array1<i64>> {
+        consonant: Array1<i64>,
+        vowel: Array1<i64>,
+        note_duration: Array1<i64>,
+    ) -> crate::Result<Array1<i64>> {
         let PredictSingConsonantLengthOutput { consonant_lengths } = self
             .run(
                 |inner_voice_id| PredictSingConsonantLengthInput {
@@ -1344,9 +1342,9 @@ impl<A: infer::AsyncExt, R: InferenceRuntime> Inferer<A, R, SingingTeacherDomain
     /// モデル`predict_sing_f0`を実行し、出力を`Array1`にsqueezeする。
     async fn predict_sing_f0(
         &self,
-        phoneme: ndarray::Array1<i64>,
-        note: ndarray::Array1<i64>,
-    ) -> Result<ndarray::Array1<f32>> {
+        phoneme: Array1<i64>,
+        note: Array1<i64>,
+    ) -> crate::Result<Array1<f32>> {
         let PredictSingF0Output { f0s } = self
             .run(
                 |inner_voice_id| PredictSingF0Input {
@@ -1364,10 +1362,10 @@ impl<A: infer::AsyncExt, R: InferenceRuntime> Inferer<A, R, SingingTeacherDomain
     /// モデル`predict_sing_volume`を実行し、出力を`Array1`にsqueezeする。
     async fn predict_sing_volume(
         &self,
-        phoneme: ndarray::Array1<i64>,
-        note: ndarray::Array1<i64>,
-        f0: ndarray::Array1<f32>,
-    ) -> Result<ndarray::Array1<f32>> {
+        phoneme: Array1<i64>,
+        note: Array1<i64>,
+        f0: Array1<f32>,
+    ) -> crate::Result<Array1<f32>> {
         let PredictSingVolumeOutput { volumes } = self
             .run(
                 |inner_voice_id| PredictSingVolumeInput {
@@ -1388,11 +1386,11 @@ impl<A: infer::AsyncExt, R: InferenceRuntime> Inferer<A, R, FrameDecodeDomain> {
     /// モデル`sf_decode`を実行し、出力を`Array1`にsqueezeする。
     async fn sf_decode(
         &self,
-        phoneme: ndarray::Array1<i64>,
-        f0: ndarray::Array1<f32>,
-        volume: ndarray::Array1<f32>,
+        phoneme: Array1<i64>,
+        f0: Array1<f32>,
+        volume: Array1<f32>,
         cancellable: A::Cancellable,
-    ) -> Result<ndarray::Array1<f32>> {
+    ) -> crate::Result<Array1<f32>> {
         let SfDecodeOutput { wav } = self
             .run(
                 |inner_voice_id| SfDecodeInput {
@@ -1413,7 +1411,7 @@ impl InnerVoiceId {
     /// 各[`InferenceInputSignature`]の`speaker_id`に適した形に変換する。
     ///
     /// [`InferenceInputSignature`]: crate::core::infer::InferenceInputSignature
-    fn to_speaker_id(self) -> ndarray::Array1<i64> {
+    fn to_speaker_id(self) -> Array1<i64> {
         ndarray::array![self.raw_id().into()]
     }
 }
@@ -1695,6 +1693,7 @@ pub(crate) mod blocking {
     use easy_ext::ext;
     use futures_core::Stream as _;
     use futures_util::StreamExt as _;
+    use ndarray::{Array1, Array2};
     use typed_floats::{NonNaNFinite, PositiveFinite};
 
     use crate::{
@@ -2693,9 +2692,9 @@ pub(crate) mod blocking {
 
         pub fn render_audio_segment(
             &self,
-            spec: ndarray::Array2<f32>,
+            spec: Array2<f32>,
             style_id: StyleId,
-        ) -> crate::Result<ndarray::Array1<f32>> {
+        ) -> crate::Result<Array1<f32>> {
             self.0
                 .inferer::<StreamingTalkDomain>(style_id)?
                 .render_audio_segment(spec)
@@ -2724,11 +2723,11 @@ pub(crate) mod blocking {
 
         pub fn predict_sing_consonant_length(
             &self,
-            consonant: ndarray::Array1<i64>,
-            vowel: ndarray::Array1<i64>,
-            note_duration: ndarray::Array1<i64>,
+            consonant: Array1<i64>,
+            vowel: Array1<i64>,
+            note_duration: Array1<i64>,
             style_id: StyleId,
-        ) -> crate::Result<ndarray::Array1<i64>> {
+        ) -> crate::Result<Array1<i64>> {
             self.0
                 .inferer::<SingingTeacherDomain>(style_id)?
                 .predict_sing_consonant_length(consonant, vowel, note_duration)
@@ -2737,10 +2736,10 @@ pub(crate) mod blocking {
 
         pub fn predict_sing_f0(
             &self,
-            phoneme: ndarray::Array1<i64>,
-            note: ndarray::Array1<i64>,
+            phoneme: Array1<i64>,
+            note: Array1<i64>,
             style_id: StyleId,
-        ) -> crate::Result<ndarray::Array1<f32>> {
+        ) -> crate::Result<Array1<f32>> {
             self.0
                 .inferer::<SingingTeacherDomain>(style_id)?
                 .predict_sing_f0(phoneme, note)
@@ -2749,11 +2748,11 @@ pub(crate) mod blocking {
 
         pub fn predict_sing_volume(
             &self,
-            phoneme: ndarray::Array1<i64>,
-            note: ndarray::Array1<i64>,
-            f0: ndarray::Array1<f32>,
+            phoneme: Array1<i64>,
+            note: Array1<i64>,
+            f0: Array1<f32>,
             style_id: StyleId,
-        ) -> crate::Result<ndarray::Array1<f32>> {
+        ) -> crate::Result<Array1<f32>> {
             self.0
                 .inferer::<SingingTeacherDomain>(style_id)?
                 .predict_sing_volume(phoneme, note, f0)
@@ -2762,11 +2761,11 @@ pub(crate) mod blocking {
 
         pub fn sf_decode(
             &self,
-            phoneme: ndarray::Array1<i64>,
-            f0: ndarray::Array1<f32>,
-            volume: ndarray::Array1<f32>,
+            phoneme: Array1<i64>,
+            f0: Array1<f32>,
+            volume: Array1<f32>,
             style_id: StyleId,
-        ) -> crate::Result<ndarray::Array1<f32>> {
+        ) -> crate::Result<Array1<f32>> {
             self.0
                 .inferer::<FrameDecodeDomain>(style_id)?
                 .sf_decode(phoneme, f0, volume, ())
@@ -3041,8 +3040,8 @@ pub(crate) mod nonblocking {
 
     use crate::{
         __internal::interop::PeekIfEmpty, AccentPhrase, AudioFeatureSlice, AudioQuery,
-        FrameAudioQuery, OnExistingVoiceModelId, Result, Score, StyleId, VoiceModelId,
-        VoiceModelMeta, assert::assert_send_sync, asyncs::BlockingThreadPool,
+        FrameAudioQuery, OnExistingVoiceModelId, Score, StyleId, VoiceModelId, VoiceModelMeta,
+        assert::assert_send_sync, asyncs::BlockingThreadPool,
     };
 
     use super::{
@@ -3141,7 +3140,7 @@ pub(crate) mod nonblocking {
         /// 指定された音声モデルがこの`Synthesizer`になかった場合、[`ErrorKind::ModelNotFound`]を表すエラーを返す。
         ///
         /// [`ErrorKind::ModelNotFound`]: crate::ErrorKind::ModelNotFound
-        pub fn unload_voice_model(&self, voice_model_id: VoiceModelId) -> Result<()> {
+        pub fn unload_voice_model(&self, voice_model_id: VoiceModelId) -> crate::Result<()> {
             self.0.unload_voice_model(voice_model_id)
         }
 
@@ -3434,7 +3433,7 @@ pub(crate) mod nonblocking {
             &self,
             kana: &str,
             style_id: StyleId,
-        ) -> Result<Vec<AccentPhrase>> {
+        ) -> crate::Result<Vec<AccentPhrase>> {
             self.0.create_accent_phrases_from_kana(kana, style_id).await
         }
 
@@ -3449,7 +3448,7 @@ pub(crate) mod nonblocking {
             &self,
             accent_phrases: &[AccentPhrase],
             style_id: StyleId,
-        ) -> Result<Vec<AccentPhrase>> {
+        ) -> crate::Result<Vec<AccentPhrase>> {
             self.0.replace_mora_data(accent_phrases, style_id).await
         }
 
@@ -3458,7 +3457,7 @@ pub(crate) mod nonblocking {
             &self,
             accent_phrases: &[AccentPhrase],
             style_id: StyleId,
-        ) -> Result<Vec<AccentPhrase>> {
+        ) -> crate::Result<Vec<AccentPhrase>> {
             self.0
                 .replace_phoneme_length(accent_phrases, style_id)
                 .await
@@ -3469,7 +3468,7 @@ pub(crate) mod nonblocking {
             &self,
             accent_phrases: &[AccentPhrase],
             style_id: StyleId,
-        ) -> Result<Vec<AccentPhrase>> {
+        ) -> crate::Result<Vec<AccentPhrase>> {
             self.0.replace_mora_pitch(accent_phrases, style_id).await
         }
 
@@ -3503,7 +3502,7 @@ pub(crate) mod nonblocking {
             &self,
             kana: &str,
             style_id: StyleId,
-        ) -> Result<AudioQuery> {
+        ) -> crate::Result<AudioQuery> {
             self.0.create_audio_query_from_kana(kana, style_id).await
         }
 
@@ -3574,7 +3573,7 @@ pub(crate) mod nonblocking {
             &self,
             score: &Score,
             style_id: StyleId,
-        ) -> Result<FrameAudioQuery> {
+        ) -> crate::Result<FrameAudioQuery> {
             self.0.create_sing_frame_audio_query(score, style_id).await
         }
 
@@ -3884,7 +3883,7 @@ pub(crate) mod nonblocking {
             &self,
             text: &str,
             style_id: StyleId,
-        ) -> Result<Vec<AccentPhrase>> {
+        ) -> crate::Result<Vec<AccentPhrase>> {
             self.0.create_accent_phrases(text, style_id).await
         }
 
@@ -3922,7 +3921,7 @@ pub(crate) mod nonblocking {
             &self,
             text: &str,
             style_id: StyleId,
-        ) -> Result<AudioQuery> {
+        ) -> crate::Result<AudioQuery> {
             self.0.create_audio_query(text, style_id).await
         }
 
@@ -4266,7 +4265,7 @@ mod tests {
 
     use super::{AccelerationMode, AsInner as _, DEFAULT_HEAVY_INFERENCE_CANCELLABLE};
     use crate::{
-        AccentPhrase, FramePhoneme, Note, NoteId, Result, Score, StyleId,
+        AccentPhrase, FramePhoneme, Note, NoteId, Score, StyleId,
         core::infer::domains::{
             FrameDecodeDomain, SingingTeacherDomain, StreamingTalkDomain, TalkDomain,
         },
@@ -4287,7 +4286,7 @@ mod tests {
     #[rstest]
     #[case(Ok(()))]
     #[tokio::test]
-    async fn load_model_works(#[case] expected_result_at_initialized: Result<()>) {
+    async fn load_model_works(#[case] expected_result_at_initialized: crate::Result<()>) {
         let syntesizer = super::nonblocking::Synthesizer::builder(
             crate::nonblocking::Onnxruntime::from_test_util_data()
                 .await

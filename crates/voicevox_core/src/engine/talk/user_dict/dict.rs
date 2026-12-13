@@ -114,7 +114,7 @@ pub(crate) mod blocking {
     use indexmap::IndexMap;
     use uuid::Uuid;
 
-    use crate::{Result, assert::assert_send_sync, asyncs::SingleTasked, future::FutureExt as _};
+    use crate::{assert::assert_send_sync, asyncs::SingleTasked, future::FutureExt as _};
 
     use super::{super::word::UserDictWord, Inner};
 
@@ -147,37 +147,37 @@ pub(crate) mod blocking {
         ///
         /// ファイルが読めなかった、または内容が不正だった場合はエラーを返す。
         #[cfg_attr(doc, doc(alias = "voicevox_user_dict_load"))]
-        pub fn load(&self, store_path: impl AsRef<Path>) -> Result<()> {
+        pub fn load(&self, store_path: impl AsRef<Path>) -> crate::Result<()> {
             self.0.load(store_path).block_on()
         }
 
         /// ユーザー辞書に単語を追加する。
         #[cfg_attr(doc, doc(alias = "voicevox_user_dict_add_word"))]
-        pub fn add_word(&self, word: UserDictWord) -> Result<Uuid> {
+        pub fn add_word(&self, word: UserDictWord) -> crate::Result<Uuid> {
             self.0.add_word(word)
         }
 
         /// ユーザー辞書の単語を変更する。
         #[cfg_attr(doc, doc(alias = "voicevox_user_dict_update_word"))]
-        pub fn update_word(&self, word_uuid: Uuid, new_word: UserDictWord) -> Result<()> {
+        pub fn update_word(&self, word_uuid: Uuid, new_word: UserDictWord) -> crate::Result<()> {
             self.0.update_word(word_uuid, new_word)
         }
 
         /// ユーザー辞書から単語を削除する。
         #[cfg_attr(doc, doc(alias = "voicevox_user_dict_remove_word"))]
-        pub fn remove_word(&self, word_uuid: Uuid) -> Result<UserDictWord> {
+        pub fn remove_word(&self, word_uuid: Uuid) -> crate::Result<UserDictWord> {
             self.0.remove_word(word_uuid)
         }
 
         /// 他のユーザー辞書をインポートする。
         #[cfg_attr(doc, doc(alias = "voicevox_user_dict_import"))]
-        pub fn import(&self, other: &Self) -> Result<()> {
+        pub fn import(&self, other: &Self) -> crate::Result<()> {
             self.0.import(&other.0)
         }
 
         /// ユーザー辞書を保存する。
         #[cfg_attr(doc, doc(alias = "voicevox_user_dict_save"))]
-        pub fn save(&self, store_path: impl AsRef<Path>) -> Result<()> {
+        pub fn save(&self, store_path: impl AsRef<Path>) -> crate::Result<()> {
             self.0.save(store_path).block_on()
         }
 
@@ -196,7 +196,7 @@ pub(crate) mod nonblocking {
     use indexmap::IndexMap;
     use uuid::Uuid;
 
-    use crate::{Result, assert::assert_send_sync, asyncs::BlockingThreadPool};
+    use crate::{assert::assert_send_sync, asyncs::BlockingThreadPool};
 
     use super::{super::word::UserDictWord, Inner};
 
@@ -232,32 +232,32 @@ pub(crate) mod nonblocking {
         /// # Errors
         ///
         /// ファイルが読めなかった、または内容が不正だった場合はエラーを返す。
-        pub async fn load(&self, store_path: impl AsRef<Path>) -> Result<()> {
+        pub async fn load(&self, store_path: impl AsRef<Path>) -> crate::Result<()> {
             self.0.load(store_path).await
         }
 
         /// ユーザー辞書に単語を追加する。
-        pub fn add_word(&self, word: UserDictWord) -> Result<Uuid> {
+        pub fn add_word(&self, word: UserDictWord) -> crate::Result<Uuid> {
             self.0.add_word(word)
         }
 
         /// ユーザー辞書の単語を変更する。
-        pub fn update_word(&self, word_uuid: Uuid, new_word: UserDictWord) -> Result<()> {
+        pub fn update_word(&self, word_uuid: Uuid, new_word: UserDictWord) -> crate::Result<()> {
             self.0.update_word(word_uuid, new_word)
         }
 
         /// ユーザー辞書から単語を削除する。
-        pub fn remove_word(&self, word_uuid: Uuid) -> Result<UserDictWord> {
+        pub fn remove_word(&self, word_uuid: Uuid) -> crate::Result<UserDictWord> {
             self.0.remove_word(word_uuid)
         }
 
         /// 他のユーザー辞書をインポートする。
-        pub fn import(&self, other: &Self) -> Result<()> {
+        pub fn import(&self, other: &Self) -> crate::Result<()> {
             self.0.import(&other.0)
         }
 
         /// ユーザー辞書を保存する。
-        pub async fn save(&self, store_path: impl AsRef<Path>) -> Result<()> {
+        pub async fn save(&self, store_path: impl AsRef<Path>) -> crate::Result<()> {
             self.0.save(store_path).await
         }
 
