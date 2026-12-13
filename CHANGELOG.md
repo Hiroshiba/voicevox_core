@@ -15,14 +15,11 @@
 [#750]: https://github.com/VOICEVOX/voicevox_core/pull/750
 
 [@phenylshima]: https://github.com/phenylshima
-
-### `vvm_format_version=3`
-
-- 新形式（`vvm_format_version=3`）のVVMが読み込めるようになります ([#1499])。
 -->
 
 ### Added
 
+- 新形式（`vvm_format_version=3`）のVVMが読み込めるようになります。ただし現段階では、読み込んだ後に実際に使うことはできません。使おうとするとプロセスが異常終了します ([#1499])。
 - \[Java\] `Synthesizer::streamingSynthesis`と`SynthesisStream`が追加されます ([#1480], [#1505])。
 
 ### Changed
