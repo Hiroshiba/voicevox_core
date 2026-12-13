@@ -2,8 +2,8 @@
 //!
 //! VVM ファイルの定義と形式は[ドキュメント](../../../docs/guide/dev/vvm.md)を参照。
 
-pub(super) mod compat;
 pub(crate) mod manifest;
+pub(super) mod versions;
 
 use std::{
     collections::HashMap,
@@ -30,17 +30,20 @@ use crate::{
     error::{LoadModelError, LoadModelErrorKind, LoadModelResult},
 };
 
-use super::infer::{
-    InferenceDomain,
-    domains::{InferenceDomainMap, inference_domain_map, inference_domain_map_values},
+use super::{
+    infer::{
+        InferenceDomain,
+        domains::{InferenceDomainMap, inference_domain_map, inference_domain_map_values},
+    },
+    metas::ExtendedCharacter,
 };
 
 use self::{
-    compat::{v1::VoiceModelMetaV1, v2::VoiceModelMetaV2},
     manifest::{
         FormatVersion, Manifest, ManifestBody, ManifestDomain, ManifestDomains, ModelFile,
         ModelFileType, StyleIdToInnerVoiceId,
     },
+    versions::{v1::VoiceModelMetaV1, v2::VoiceModelMetaV2},
 };
 
 pub(super) type ModelBytesWithInnerVoiceIdsByDomain = inference_domain_map_values!(
@@ -540,6 +543,17 @@ impl VoiceModelHeader {
             path: path.to_owned(),
         })
     }
+
+    pub(super) fn extended_metas(&self) -> Vec<ExtendedCharacter> {
+        self.metas
+            .iter()
+            .cloned()
+            .map(|meta| ExtendedCharacter {
+                meta,
+                high_sampling_rate: self.manifest.high_sampling_rate,
+            })
+            .collect()
+    }
 }
 
 pub(crate) enum ModelBytes {
@@ -730,15 +744,54 @@ pub(crate) mod nonblocking {
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
+
     use rstest::rstest;
     use serde_json::json;
 
     use crate::{CharacterMeta, StyleType};
 
-    use super::super::{
-        infer::domains::{InferenceDomainMap, inference_domain_map},
-        voice_model::manifest::ManifestDomains,
+    use super::{
+        super::infer::domains::{InferenceDomainMap, inference_domain_map},
+        VoiceModelHeader,
+        manifest::ManifestDomains,
     };
+
+    #[rstest]
+    #[case("frame_decode_v1", "sf_decode", 24000)]
+    #[case("frame_decode_v2", "sf_decode_v2", 48000)]
+    fn extended_metas_use_manifest_high_sampling_rate(
+        #[case] domain: &str,
+        #[case] operation: &str,
+        #[case] expected: u32,
+    ) {
+        let file = json!({ "type": "onnx", "filename": "model.onnx" });
+        let manifest = serde_json::from_value(json!({
+            "vvm_format_version": 3,
+            "id": uuid::Uuid::nil().to_string(),
+            "metas_filename": "metas.json",
+            "singing_teacher_v2": {
+                "predict_sing_consonant_length": file,
+                "predict_sing_f0_v2": file,
+                "predict_sing_volume_v2": file
+            },
+            (domain): { (operation): file }
+        }))
+        .unwrap();
+        let metas = serde_json::to_vec(&[character(&[
+            StyleType::SingingTeacher,
+            StyleType::FrameDecode,
+            StyleType::Sing,
+        ])])
+        .unwrap();
+        let header = VoiceModelHeader::new(manifest, &metas, Path::new("test.vvm")).unwrap();
+
+        let rates = header.extended_metas()[0]
+            .styles()
+            .map(|style| style.high_sampling_rate.get())
+            .collect::<Vec<_>>();
+        assert_eq!(rates, [expected; 3]);
+    }
 
     #[rstest]
     #[case(

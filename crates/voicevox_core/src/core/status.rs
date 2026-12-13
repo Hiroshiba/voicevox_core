@@ -2,6 +2,7 @@ use std::{
     collections::BTreeSet,
     fmt::{self, Debug, Display},
     marker::PhantomData,
+    num::NonZero,
 };
 
 use duplicate::{duplicate, duplicate_item};
@@ -29,7 +30,7 @@ use super::{
         },
         session_set::InferenceSessionSet,
     },
-    metas::{self, CharacterMeta, StyleId, StyleMeta, VoiceModelMeta},
+    metas::{self, ExtendedCharacter, ExtendedStyleMeta, StyleId, VoiceModelMeta},
     voice_model::{
         ModelBytesWithInnerVoiceIdsByDomain, VoiceModelHeader, VoiceModelId,
         manifest::{InnerVoiceId, StyleIdToInnerVoiceId},
@@ -165,7 +166,7 @@ impl<R: InferenceRuntime> Status<R> {
         self.loaded_models.lock().unwrap().metas()
     }
 
-    /// 与えられた`style_id`と`Ds`に対応する`InferenceSessionSet`と`InnerVoiceId`の組を探し、それに与えられた`A`をくっつけたものを返す。
+    /// 与えられた`style_id`と`Ds`に対応する推論セッション、モデル内ID、サンプリングレートを持つ`Inferer`を返す。
     ///
     /// `StyleId` → `InnerVoiceId`のマッピングが存在しない場合は、`InnerVoiceId`としては
     /// `style_id`と同じ値を返す。
@@ -206,13 +207,13 @@ impl<R: InferenceRuntime> Debug for LoadedModels<R> {
 }
 
 struct LoadedModel<R: InferenceRuntime> {
-    metas: VoiceModelMeta,
+    metas: Vec<ExtendedCharacter>,
     session_sets_with_inner_ids: InferenceDomainMap<SessionSetsWithInnerVoiceIdsByDomain<R>>,
 }
 
 impl<R: InferenceRuntime> LoadedModels<R> {
     fn metas(&self) -> VoiceModelMeta {
-        metas::merge(self.0.values().flat_map(|LoadedModel { metas, .. }| metas))
+        metas::merge(self.characters().map(|character| &character.meta))
     }
 
     fn inferer<A, D: InferenceDomainExt>(&self, style_id: StyleId) -> Option<Inferer<A, R, D>> {
@@ -224,9 +225,11 @@ impl<R: InferenceRuntime> LoadedModels<R> {
                 let (inner_voice_ids, session_set) = session_sets_with_inner_ids.get::<D>()?;
                 metas
                     .iter()
-                    .flat_map(|CharacterMeta { styles, .. }| styles)
-                    .any(|style| style.id == style_id && D::style_types().contains(&style.r#type))
-                    .then(|| {
+                    .flat_map(ExtendedCharacter::styles)
+                    .find(|style| {
+                        style.meta.id == style_id && D::style_types().contains(&style.meta.r#type)
+                    })
+                    .map(|style| {
                         let inner_voice_id = inner_voice_ids
                             .get(&style_id)
                             .copied()
@@ -234,6 +237,7 @@ impl<R: InferenceRuntime> LoadedModels<R> {
                         Inferer {
                             session_set: session_set.clone(),
                             inner_voice_id,
+                            high_sampling_rate: style.high_sampling_rate,
                             _marker: PhantomData,
                         }
                     })
@@ -246,7 +250,7 @@ impl<R: InferenceRuntime> LoadedModels<R> {
     }
 
     fn contains_style(&self, style_id: StyleId) -> bool {
-        self.styles().any(|style| style.id == style_id)
+        self.styles().any(|style| style.meta.id == style_id)
     }
 
     fn style_not_found_error(
@@ -256,8 +260,8 @@ impl<R: InferenceRuntime> LoadedModels<R> {
     ) -> StyleNotFoundError {
         let actual = self
             .styles()
-            .filter(|style| style.id == style_id)
-            .map(|style| style.r#type)
+            .filter(|style| style.meta.id == style_id)
+            .map(|style| style.meta.r#type)
             .collect::<BTreeSet<_>>();
         let details = if actual.is_empty() {
             StyleNotFoundErrorDetails::NoSuchStyleId
@@ -302,7 +306,7 @@ impl<R: InferenceRuntime> LoadedModels<R> {
 
         // FIXME: https://github.com/VOICEVOX/voicevox_core/pull/761#discussion_r1590200343
 
-        let loaded = self.characters();
+        let loaded = self.characters().map(|character| &character.meta);
         let external = model_header.metas.iter();
         for (loaded, external) in iproduct!(loaded, external) {
             if loaded.speaker_uuid == external.speaker_uuid {
@@ -310,12 +314,12 @@ impl<R: InferenceRuntime> LoadedModels<R> {
             }
         }
 
-        let loaded = self.styles().map(|&StyleMeta { id, .. }| id);
+        let loaded = self.styles().map(|style| style.meta.id);
         let external = model_header
             .metas
             .iter()
-            .flat_map(|CharacterMeta { styles, .. }| styles)
-            .map(|&StyleMeta { id, .. }| id);
+            .flat_map(|character| &character.styles)
+            .map(|style| style.id);
         if let Some((id, _)) =
             iproduct!(loaded, external).find(|(loaded, external)| loaded == external)
         {
@@ -334,7 +338,7 @@ impl<R: InferenceRuntime> LoadedModels<R> {
 
         let entry = self.0.entry(model_header.manifest.id);
         let model = LoadedModel {
-            metas: model_header.metas.clone(),
+            metas: model_header.extended_metas(),
             session_sets_with_inner_ids,
         };
 
@@ -363,13 +367,12 @@ impl<R: InferenceRuntime> LoadedModels<R> {
         Ok(())
     }
 
-    fn characters(&self) -> impl Iterator<Item = &CharacterMeta> + Clone {
+    fn characters(&self) -> impl Iterator<Item = &ExtendedCharacter> + Clone {
         self.0.values().flat_map(|LoadedModel { metas, .. }| metas)
     }
 
-    fn styles(&self) -> impl Iterator<Item = &StyleMeta> {
-        self.characters()
-            .flat_map(|CharacterMeta { styles, .. }| styles)
+    fn styles(&self) -> impl Iterator<Item = ExtendedStyleMeta<'_>> {
+        self.characters().flat_map(ExtendedCharacter::styles)
     }
 }
 
@@ -457,6 +460,7 @@ pub(crate) struct Inferer<A, R: InferenceRuntime, D: InferenceDomain> {
     #[debug("_")]
     session_set: InferenceSessionSet<R, D>,
     inner_voice_id: InnerVoiceId,
+    pub(crate) high_sampling_rate: NonZero<u32>,
     #[debug(ignore)]
     _marker: PhantomData<fn(A) -> A>,
 }
@@ -537,12 +541,12 @@ mod tests {
     use ndarray::{Array, Dimension};
     use pretty_assertions::assert_eq;
     use rstest::{fixture, rstest};
+    use serde_json::json;
     use strum::IntoEnumIterator as _;
     use uuid::{Uuid, uuid};
 
     use crate::{
-        CharacterMeta, CharacterVersion, OnExistingVoiceModelId, StyleMeta, StyleType,
-        SupportedDevices,
+        OnExistingVoiceModelId, SupportedDevices,
         core::infer::domains::{
             SingingTeacherV1Domain, SingingTeacherV2Domain, StreamingTalkDomain,
         },
@@ -560,7 +564,10 @@ mod tests {
                     TalkDomain, TalkOperation, inference_domain_map,
                 },
             },
-            voice_model::{ModelBytes, ModelBytesWithInnerVoiceIdsByDomain, VoiceModelHeader},
+            voice_model::{
+                ModelBytes, ModelBytesWithInnerVoiceIdsByDomain, VoiceModelHeader,
+                manifest::Manifest,
+            },
         },
         Status,
     };
@@ -633,6 +640,18 @@ mod tests {
         status: Status<InferenceRuntimeMock>,
     ) {
         assert!(!status.is_loaded_model(uuid!("00000000-0000-4000-a000-000000000001").into()));
+    }
+
+    #[rstest]
+    fn inferer_keeps_style_high_sampling_rate(status: Status<InferenceRuntimeMock>) {
+        let h = header(uuid!("00000000-0000-4000-a000-000000000001"), [0]);
+        status
+            .insert_model(&h, &DUMMY_CONTENTS, OnExistingVoiceModelId::Error)
+            .unwrap();
+
+        let inferer = status.inferer::<(), TalkDomain>(0.into()).unwrap();
+        status.unload_model(h.manifest.id).unwrap();
+        assert_eq!(inferer.high_sampling_rate.get(), 24000);
     }
 
     #[rstest]
@@ -765,10 +784,15 @@ mod tests {
     }
 
     fn header<const N: usize>(model_id: Uuid, styles: [u32; N]) -> VoiceModelHeader {
+        let styles = styles
+            .into_iter()
+            .map(|id| json!({ "id": id, "name": "" }))
+            .collect::<Vec<_>>();
         VoiceModelHeader {
-            manifest: serde_json::from_str(&format!(
+            manifest: serde_json::from_str::<Manifest>(&format!(
                 r#"
                 {{
+                  "vvm_format_version": 3,
                   "id": "{model_id}",
                   "metas_filename": "metas.json",
                   "talk": {{
@@ -787,23 +811,15 @@ mod tests {
                   }}
                 }}"#,
             ))
+            .unwrap()
+            .body,
+            metas: serde_json::from_value(json!([{
+                "name": "",
+                "styles": styles,
+                "version": "",
+                "speaker_uuid": ""
+            }]))
             .unwrap(),
-            metas: [CharacterMeta {
-                name: "".to_owned(),
-                styles: styles
-                    .into_iter()
-                    .map(|id| StyleMeta {
-                        id: id.into(),
-                        name: "".to_owned(),
-                        r#type: StyleType::Talk,
-                        order: None,
-                    })
-                    .collect(),
-                version: CharacterVersion("".to_owned()),
-                speaker_uuid: "".to_owned(),
-                order: None,
-            }]
-            .into(),
             path: "".into(),
         }
     }

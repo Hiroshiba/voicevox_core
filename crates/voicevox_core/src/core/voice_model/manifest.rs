@@ -1,6 +1,7 @@
 use std::{
     collections::BTreeMap,
     fmt::{self, Debug, Display},
+    num::NonZero,
     sync::Arc,
 };
 
@@ -17,7 +18,7 @@ use super::{
         InferenceDomain,
         domains::{InferenceDomainMap, inference_domain_map_values},
     },
-    compat::{v1::ManifestBodyV1, v2::ManifestBodyV2},
+    versions::{v1::ManifestBodyV1, v2::ManifestBodyV2, v3::ManifestBodyV3},
 };
 
 impl<'de> Deserialize<'de> for Manifest {
@@ -65,9 +66,10 @@ impl<'de> Deserialize<'de> for Manifest {
                     FormatVersion::V2 => ManifestBodyV2::deserialize(content_value)
                         .map_err(de::Error::custom)?
                         .into(),
-                    FormatVersion::LATEST => {
-                        Deserialize::deserialize(content_value).map_err(de::Error::custom)?
-                    }
+                    FormatVersion::V3 => ManifestBodyV3::deserialize(content_value)
+                        .map_err(de::Error::custom)?
+                        .try_into()
+                        .map_err(de::Error::custom)?,
                 };
 
                 Ok(Manifest {
@@ -128,16 +130,19 @@ impl<'de> Deserialize<'de> for FormatVersion {
 }
 
 #[derive(Debug)]
-pub(super) struct Manifest {
+pub(in super::super) struct Manifest {
     pub(super) vvm_format_version: FormatVersion,
-    pub(super) body: ManifestBody,
+    pub(in super::super) body: ManifestBody,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug)]
 pub(in super::super) struct ManifestBody {
     pub(in super::super) id: VoiceModelId,
     pub(super) metas_filename: String,
-    #[serde(flatten)]
+    /// 一部の[`InferenceOperation`]に対するサンプリングレート。
+    ///
+    /// [`InferenceOperation`]: super::super::infer::InferenceOperation
+    pub(super) high_sampling_rate: NonZero<u32>,
     pub(super) domains: InferenceDomainMap<ManifestDomains>,
 }
 
@@ -191,22 +196,29 @@ mod tests {
     use std::ops::Deref;
 
     use rstest::rstest;
+    use serde_json::json;
 
     use super::Manifest;
 
     #[rstest]
-    #[case("{\"vvm_format_version\": 1,
+    #[case(
+        "{\"vvm_format_version\": 1,
         \"id\": \"a1a2a3a4-b1b2-c1c2-d1d2-d3d4d5d6d7d8\",
         \"metas_filename\": \"metas.json\"}",
-        Ok(()))]
-    #[case("{\"vvm_format_version\": 2,
+        Ok(24000)
+    )]
+    #[case(
+        "{\"vvm_format_version\": 2,
         \"id\": \"a1a2a3a4-b1b2-c1c2-d1d2-d3d4d5d6d7d8\",
         \"metas_filename\": \"metas.json\"}",
-        Ok(()))]
-    #[case("{\"vvm_format_version\": 3,
+        Ok(24000)
+    )]
+    #[case(
+        "{\"vvm_format_version\": 3,
         \"id\": \"a1a2a3a4-b1b2-c1c2-d1d2-d3d4d5d6d7d8\",
         \"metas_filename\": \"metas.json\"}",
-        Ok(()))]
+        Ok(24000)
+    )]
     #[case(
         "{\"vvm_format_version\": 4,
         \"id\": \"a1a2a3a4-b1b2-c1c2-d1d2-d3d4d5d6d7d8\",
@@ -217,11 +229,46 @@ mod tests {
     )]
     fn vvm_format_version_works(
         #[case] input: &str,
-        #[case] expected: Result<(), &str>,
+        #[case] expected: Result<u32, &str>,
     ) -> anyhow::Result<()> {
         let actual = serde_json::from_str::<Manifest>(input).map_err(|e| e.to_string());
-        let actual = actual.as_ref().map(|_| ()).map_err(Deref::deref);
+        let actual = actual
+            .as_ref()
+            .map(|manifest| manifest.body.high_sampling_rate.get())
+            .map_err(Deref::deref);
         assert_eq!(expected, actual);
         Ok(())
+    }
+
+    #[rstest]
+    #[case("frame_decode_v1", &["sf_decode"])]
+    #[case("talk", &["predict_duration", "predict_intonation", "decode"])]
+    #[case(
+        "streaming_talk",
+        &[
+            "predict_duration",
+            "predict_intonation",
+            "generate_full_intermediate",
+            "render_audio_segment",
+        ],
+    )]
+    fn frame_decode_v2_excludes_24khz_domains(#[case] domain: &str, #[case] operations: &[&str]) {
+        let file = json!({ "type": "onnx", "filename": "model.onnx" });
+        let mut input = json!({
+            "vvm_format_version": 3,
+            "id": uuid::Uuid::nil().to_string(),
+            "metas_filename": "metas.json",
+            "high_sampling_rate": 48000
+        });
+        input[domain] = operations.iter().map(|&op| (op, file.clone())).collect();
+
+        let manifest = serde_json::from_value::<Manifest>(input.clone()).unwrap();
+        assert_eq!(manifest.body.high_sampling_rate.get(), 24000);
+
+        input["frame_decode_v2"] = json!({ "sf_decode_v2": file });
+        let err = serde_json::from_value::<Manifest>(input)
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("`frame_decode_v2`") && err.contains(&format!("`{domain}`")));
     }
 }

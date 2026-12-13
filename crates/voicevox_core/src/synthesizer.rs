@@ -11,7 +11,6 @@ use futures_lite::FutureExt as _;
 use futures_util::TryFutureExt as _;
 use ndarray::{Array1, Array2};
 use std::{
-    cmp,
     fmt::{self, Debug},
     iter,
     marker::PhantomData,
@@ -32,7 +31,7 @@ use crate::{
     collections::{NonEmptyIterator as _, NonEmptySlice, NonEmptyVec},
     core::{
         Array1ExtForPostProcess as _, Array1ExtForPreProcess as _, ArrayExt as _,
-        adjust::{MARGIN, PADDING_FRAME_LENGTH, estimate_actual_sampling_rate},
+        adjust::{MARGIN, PADDING_FRAME_LENGTH, check_actual_sampling_rate},
         devices::{self, DeviceSpec, GpuSpec},
         ensure_minimum_phoneme_length, ensure_non_nan_finite, ensure_positive_finite,
         infer::{
@@ -761,14 +760,12 @@ trait AsInner {
         // 一貫性の観点から、推論を行わない場合でも`StyleNotFound`エラーが出るようにする。
         let inferer = self.inferer::<(FrameDecodeV1Domain, FrameDecodeV2Domain)>(style_id)?;
 
-        let frame_length = cmp::max(frame_phonemes.len(), cmp::max(f0s.len(), volumes.len()));
-        let pcm = if let Some(frame_length) = NonZero::new(frame_length) {
-            let wave = match inferer {
-                MaybeLegacyInferer::Legacy(inferer) => {
-                    inferer
-                        .sf_decode_v1(frame_phonemes, f0s, volumes, options.cancellable)
-                        .await
-                }
+        let pcm = {
+            let (wave, sampling_rate) = match inferer {
+                MaybeLegacyInferer::Legacy(inferer) => inferer
+                    .sf_decode_v1(frame_phonemes, f0s, volumes, options.cancellable)
+                    .await
+                    .map(|wave| (wave, DEFAULT_SAMPLING_RATE)),
                 MaybeLegacyInferer::Modern(_) => {
                     unimplemented!(
                         "`frame_decode_v2` operations are \
@@ -788,15 +785,13 @@ trait AsInner {
                     );
                 }
                 err
-            })?
-            .into_vec();
+            })?;
 
-            let actual_sampling_rate =
-                estimate_actual_sampling_rate(wave.len(), frame_length, "sf_decode")?;
-
-            to_s16le_pcm(&wave, actual_sampling_rate, frame_audio_query.pcm_options())
-        } else {
-            vec![]
+            to_s16le_pcm(
+                &wave.into_vec(),
+                sampling_rate,
+                frame_audio_query.pcm_options(),
+            )
         };
 
         Ok(wav_from_s16le(
@@ -1121,7 +1116,7 @@ impl<A: infer::AsyncExt, R: InferenceRuntime>
                     .run(
                         |inner_voice_id| DecodeInput {
                             f0: f0_with_padding
-                                .into_shape_with_order([length_with_padding, 1])
+                                .into_shape_with_order([length_with_padding.get(), 1])
                                 .unwrap(),
                             phoneme: phoneme_with_padding,
                             speaker_id: inner_voice_id.to_speaker_id(),
@@ -1130,6 +1125,12 @@ impl<A: infer::AsyncExt, R: InferenceRuntime>
                     )
                     .await?;
                 let len = output.len();
+                check_actual_sampling_rate(
+                    len,
+                    length_with_padding,
+                    DEFAULT_SAMPLING_RATE,
+                    "decode",
+                )?;
                 Ok(output
                     .slice_move(ndarray::s![
                         PADDING_FRAME_LENGTH * TALK_WAVE_SAMPLES_PER_FRAME
@@ -1188,14 +1189,7 @@ impl<A: infer::AsyncExt, R: InferenceRuntime> Inferer<A, R, StreamingTalkDomain>
     async fn render(&self, audio: AudioFeatureSlice<'_>) -> crate::Result<Vec<u8>> {
         // TODO: 44.1kHzなどの対応
         let spec = audio.segment_with_margin().to_owned();
-        let RenderAudioSegmentOutput {
-            wave: wave_with_margin,
-        } = self
-            .run(
-                |_| RenderAudioSegmentInput { spec },
-                A::DEFAULT_HEAVY_INFERENCE_CANCELLABLE, // TODO: 外部から指定可能にする
-            )
-            .await?;
+        let wave_with_margin = self.render_audio_segment(spec).await?;
         let wave = trim_margin_from_wave(wave_with_margin);
         Ok(to_s16le_pcm(
             wave.as_slice()
@@ -1221,8 +1215,7 @@ impl<A: infer::AsyncExt, R: InferenceRuntime> Inferer<A, R, StreamingTalkDomain>
                 .into_shape_with_order([length, phoneme_size])
                 .unwrap(),
         );
-
-        let f0_with_padding_len = f0_with_padding.len();
+        let length_with_padding = length_with_padding.get();
 
         let GenerateFullIntermediateOutput {
             spec: spec_with_padding,
@@ -1239,13 +1232,13 @@ impl<A: infer::AsyncExt, R: InferenceRuntime> Inferer<A, R, StreamingTalkDomain>
             )
             .await?;
 
-        if spec_with_padding.nrows() != f0_with_padding_len {
+        if spec_with_padding.nrows() != length_with_padding {
             return Err(ErrorRepr::RunModel {
                 note: None,
                 source: anyhow!(
                     "`generate_full_intermediate` returned an output with a different number \
                      of frames than the input: \
-                     expected {f0_with_padding_len} frames, got {actual} frames",
+                     expected {length_with_padding} frames, got {actual} frames",
                     actual = spec_with_padding.nrows(),
                 ),
             }
@@ -1287,12 +1280,21 @@ impl<A: infer::AsyncExt, R: InferenceRuntime> Inferer<A, R, StreamingTalkDomain>
 
     /// モデル`render_audio_segment`を実行する。
     async fn render_audio_segment(&self, spec: Array2<f32>) -> crate::Result<Array1<f32>> {
+        let Some(frame_length) = NonZero::new(spec.nrows()) else {
+            return Ok(Array1::zeros(0));
+        };
         let RenderAudioSegmentOutput { wave } = self
             .run(
                 |_| RenderAudioSegmentInput { spec },
                 A::DEFAULT_HEAVY_INFERENCE_CANCELLABLE, // TODO: 外部から指定可能にする
             )
             .await?;
+        check_actual_sampling_rate(
+            wave.len(),
+            frame_length,
+            DEFAULT_SAMPLING_RATE,
+            "render_audio_segment",
+        )?;
         Ok(wave)
     }
 }
@@ -1510,6 +1512,11 @@ impl<A: infer::AsyncExt, R: InferenceRuntime> Inferer<A, R, FrameDecodeV1Domain>
         volume: Array1<f32>,
         cancellable: A::Cancellable,
     ) -> crate::Result<Array1<f32>> {
+        let frame_length = phoneme.len().max(f0.len()).max(volume.len());
+        let Some(frame_length) = NonZero::new(frame_length) else {
+            return Ok(Array1::zeros(0));
+        };
+
         let frame_decode_v1::SfDecodeV1Output { wav } = self
             .run(
                 |inner_voice_id| frame_decode_v1::SfDecodeV1Input {
@@ -1522,12 +1529,14 @@ impl<A: infer::AsyncExt, R: InferenceRuntime> Inferer<A, R, FrameDecodeV1Domain>
             )
             .await?;
 
-        wav.squeeze_into_1d()
+        let wave = wav.squeeze_into_1d()?;
+        check_actual_sampling_rate(wave.len(), frame_length, DEFAULT_SAMPLING_RATE, "sf_decode")?;
+        Ok(wave)
     }
 }
 
 impl<A: infer::AsyncExt, R: InferenceRuntime> Inferer<A, R, FrameDecodeV2Domain> {
-    /// モデル`sf_decode_v2`を実行し、出力を`Array1`にsqueezeする。
+    /// モデル`sf_decode_v2`を実行し、波形とそのサンプリングレートを返す。
     async fn sf_decode_v2(
         &self,
         phoneme: Array1<i64>,
@@ -1535,7 +1544,16 @@ impl<A: infer::AsyncExt, R: InferenceRuntime> Inferer<A, R, FrameDecodeV2Domain>
         volume: Array1<f32>,
         tension: Array1<f32>,
         cancellable: A::Cancellable,
-    ) -> crate::Result<Array1<f32>> {
+    ) -> crate::Result<(Array1<f32>, NonZero<u32>)> {
+        let frame_length = phoneme
+            .len()
+            .max(f0.len())
+            .max(volume.len())
+            .max(tension.len());
+        let Some(frame_length) = NonZero::new(frame_length) else {
+            return Ok((Array1::zeros(0), self.high_sampling_rate));
+        };
+
         let frame_decode_v2::SfDecodeV2Output { wav } = self
             .run(
                 |inner_voice_id| frame_decode_v2::SfDecodeV2Input {
@@ -1549,7 +1567,14 @@ impl<A: infer::AsyncExt, R: InferenceRuntime> Inferer<A, R, FrameDecodeV2Domain>
             )
             .await?;
 
-        wav.squeeze_into_1d()
+        let wave = wav.squeeze_into_1d()?;
+        check_actual_sampling_rate(
+            wave.len(),
+            frame_length,
+            self.high_sampling_rate,
+            "sf_decode_v2",
+        )?;
+        Ok((wave, self.high_sampling_rate))
     }
 }
 
@@ -2930,10 +2955,12 @@ pub(crate) mod blocking {
             tension: Array1<f32>,
             style_id: StyleId,
         ) -> crate::Result<Array1<f32>> {
-            self.0
+            let (wave, _) = self
+                .0
                 .inferer::<FrameDecodeV2Domain>(style_id)?
                 .sf_decode_v2(phoneme, f0, volume, tension, ())
-                .block_on()
+                .block_on()?;
+            Ok(wave)
         }
     }
 

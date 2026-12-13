@@ -1,4 +1,7 @@
-use std::fmt::{Debug, Display};
+use std::{
+    fmt::{Debug, Display},
+    num::NonZero,
+};
 
 use derive_more::{AsMut, AsRef, Binary, From, Into, LowerHex, Octal, UpperHex};
 use derive_new::new;
@@ -89,6 +92,29 @@ impl Display for CharacterVersion {
 
 /// 音声モデルのメタ情報。
 pub type VoiceModelMeta = Vec<CharacterMeta>;
+
+pub(crate) struct ExtendedCharacter {
+    pub(crate) meta: CharacterMeta,
+
+    /// [`ManifestBody`]が持っていたサンプリングレート。
+    ///
+    /// [`ManifestBody`]: super::voice_model::manifest::ManifestBody
+    pub(crate) high_sampling_rate: NonZero<u32>,
+}
+
+impl ExtendedCharacter {
+    pub(crate) fn styles(&self) -> impl Iterator<Item = ExtendedStyleMeta<'_>> {
+        self.meta.styles.iter().map(|meta| ExtendedStyleMeta {
+            meta,
+            high_sampling_rate: self.high_sampling_rate,
+        })
+    }
+}
+
+pub(crate) struct ExtendedStyleMeta<'a> {
+    pub(crate) meta: &'a StyleMeta,
+    pub(crate) high_sampling_rate: NonZero<u32>,
+}
 
 /// <i>キャラクター</i>のメタ情報。
 #[derive(Deserialize, Serialize, Clone, Debug)]

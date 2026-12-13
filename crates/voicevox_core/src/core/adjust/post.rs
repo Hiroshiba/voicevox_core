@@ -119,32 +119,49 @@ pub(crate) fn ensure_minimum_phoneme_length(
 
 /// # Errors
 ///
-/// サンプリングレートを`NonZero<u32>`として算出できなければ[ErrorRepr::RunModel]。
-pub(crate) fn estimate_actual_sampling_rate(
+/// 次の場合[ErrorRepr::RunModel]。
+///
+/// - 波形の長さからサンプリングレートを算出できない場合
+/// - 算出したサンプリングレートが、与えられた`expected_sampling_rate`と異なる場合
+pub(crate) fn check_actual_sampling_rate(
     actual_wave_len: usize,
     frame_length: NonZero<usize>,
+    expected_sampling_rate: NonZero<u32>,
     name: &'static str,
-) -> crate::Result<NonZero<u32>> {
-    let weird_size_err = || {
-        ErrorRepr::RunModel {
-            note: None,
-            source: anyhow!("`{name}` returned weird size of wave"),
-        }
-        .into()
-    };
+) -> crate::Result<()> {
+    let actual_sampling_rate = {
+        let weird_size_err = || {
+            ErrorRepr::RunModel {
+                note: None,
+                source: anyhow!("`{name}` returned weird size of wave"),
+            }
+            .into()
+        };
 
-    let (actual_wave_samples_per_frame, 0) =
-        num_integer::div_rem(actual_wave_len, frame_length.get())
-    else {
-        return Err(weird_size_err());
+        let (actual_wave_samples_per_frame, 0) =
+            num_integer::div_rem(actual_wave_len, frame_length.get())
+        else {
+            return Err(weird_size_err());
+        };
+        let actual_sampling_rate_float = actual_wave_samples_per_frame as f64 * FRAME_RATE;
+        let actual_sampling_rate =
+            NonZero::new(actual_sampling_rate_float as u32).ok_or_else(weird_size_err)?;
+        if actual_sampling_rate.get() as f64 != actual_sampling_rate_float {
+            return Err(weird_size_err());
+        }
+        actual_sampling_rate
     };
-    let actual_sampling_rate_float = actual_wave_samples_per_frame as f64 * FRAME_RATE;
-    let actual_sampling_rate =
-        NonZero::new(actual_sampling_rate_float as u32).ok_or_else(weird_size_err)?;
-    if actual_sampling_rate.get() as f64 != actual_sampling_rate_float {
-        return Err(weird_size_err());
+    if actual_sampling_rate != expected_sampling_rate {
+        return Err(ErrorRepr::RunModel {
+            note: None,
+            source: anyhow!(
+                "`{name}` returned a wave with a sampling rate of {actual_sampling_rate} Hz, \
+                 expected {expected_sampling_rate} Hz",
+            ),
+        }
+        .into());
     }
-    Ok(actual_sampling_rate)
+    Ok(())
 }
 
 #[ext(Array1ExtForPostProcess)]
@@ -175,5 +192,34 @@ where
                     .context("unexpected output shape");
                 ErrorRepr::RunModel { note: None, source }.into()
             })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::num::NonZero;
+
+    use rstest::rstest;
+
+    use crate::{ErrorKind, numerics::non_zero};
+
+    #[rstest]
+    #[case(1024, 48000, Ok(()))]
+    #[case(512, 24000, Ok(()))]
+    #[case(512, 48000, Err(ErrorKind::RunModel))]
+    #[case(1023, 48000, Err(ErrorKind::RunModel))]
+    #[case(0, 48000, Err(ErrorKind::RunModel))]
+    fn check_actual_sampling_rate_works(
+        #[case] wave_len: usize,
+        #[case] sampling_rate: u32,
+        #[case] expected: Result<(), ErrorKind>,
+    ) {
+        let actual = super::check_actual_sampling_rate(
+            wave_len,
+            non_zero!(2usize),
+            NonZero::new(sampling_rate).unwrap(),
+            "sf_decode_v2",
+        );
+        assert_eq!(expected, actual.map_err(|err| err.kind()));
     }
 }

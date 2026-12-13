@@ -1,5 +1,7 @@
 //! 推論の入力の前処理。
 
+use std::num::NonZero;
+
 use easy_ext::ext;
 use ndarray::{Array1, Array2, Axis};
 
@@ -12,9 +14,11 @@ pub(crate) const PADDING_FRAME_LENGTH: usize = 38; // (0.4秒 * FRAME_RATE).roun
 pub(crate) fn pad_decoder_feature(
     f0: Array1<f32>,
     phoneme: Array2<f32>,
-) -> (usize, Array1<f32>, Array2<f32>) {
-    let start_and_end_padding_size = 2 * PADDING_FRAME_LENGTH;
-    let length_with_padding = f0.len() + start_and_end_padding_size;
+) -> (NonZero<usize>, Array1<f32>, Array2<f32>) {
+    const START_AND_END_PADDING_SIZE: NonZero<usize> =
+        NonZero::new(2 * PADDING_FRAME_LENGTH).unwrap();
+
+    let length_with_padding = START_AND_END_PADDING_SIZE.saturating_add(f0.len());
     let f0_with_padding = make_f0_with_padding(f0, PADDING_FRAME_LENGTH);
     let phoneme_with_padding = make_phoneme_with_padding(phoneme, PADDING_FRAME_LENGTH);
     return (length_with_padding, f0_with_padding, phoneme_with_padding);

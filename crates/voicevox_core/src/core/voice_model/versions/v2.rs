@@ -11,6 +11,7 @@ use crate::{
         },
         voice_model::manifest::{ManifestBody, ManifestDomain},
     },
+    frame::DEFAULT_SAMPLING_RATE,
 };
 
 #[derive(Deserialize)]
@@ -28,6 +29,7 @@ impl From<ManifestBodyV2> for ManifestBody {
         Self {
             id: v2.id,
             metas_filename: v2.metas_filename,
+            high_sampling_rate: DEFAULT_SAMPLING_RATE,
             domains: InferenceDomainMap {
                 talk: v2.talk,
                 streaming_talk: v2.streaming_talk,
