@@ -255,6 +255,24 @@ pub extern "C" fn supported_devices() -> *const c_char {
 
 /// # Safety
 ///
+/// - `output`はRustの`&mut [MaybeUninit<f32>; length]`として解釈できなければならない。
+#[unsafe(no_mangle)] // SAFETY: voicevox_core_c_apiを構成するライブラリの中に、これと同名のシンボルは存在しない
+pub unsafe extern "C" fn generate_initial_noise(
+    length: usize,
+    seed: i32,
+    offset: i32,
+    output: *mut f32,
+) {
+    init_logger_once(LibMode::CompatibleEngine);
+    assert_aligned(output);
+    let noises = voicevox_core::__internal::interop::generate_initial_noises(length, seed, offset);
+    assert!(noises.is_standard_layout());
+    // SAFETY: The safety contract must be upheld by the caller.
+    unsafe { noises.as_ptr().copy_to_nonoverlapping(output, noises.len()) };
+}
+
+/// # Safety
+///
 /// - `phoneme_list`はRustの`&[i64; length as usize]`として解釈できなければならない。
 /// - `speaker_id`はRustの`&[i64; 1]`として解釈できなければならない。
 /// - `output`はRustの`&mut [f32; length as usize]`として解釈できなければならない。

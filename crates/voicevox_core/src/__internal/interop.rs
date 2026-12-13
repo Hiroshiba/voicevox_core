@@ -5,6 +5,7 @@ pub use crate::{
     convert::ToJsonValue,
     core::adjust::MARGIN,
     core::metas::merge as merge_metas,
+    core::noise::generate_initial_noises,
     dim::AUDIO_FEATURE_BINS,
     engine::audio_length::AudioSegmentation,
     engine::talk::{

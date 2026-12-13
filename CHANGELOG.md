@@ -32,6 +32,10 @@
 - \[Rust\] 依存ライブラリが変化します ([#1489], [#1505], [#1499])。
     - \[削除\] `derive-getters@0.2`
     - \[追加\] `num-integer@0.1`: `^0.1.45`
+    - \[追加\] `rand@0.10`: `^0.10.5` (no default features)
+    - \[追加\] `rand_core@0.10`: `^0.10.1` (no default features)
+    - \[追加\] `rand_distr@0.6`: `^0.6.0`
+    - \[追加\] `rand_pcg@0.10`: `^0.10.3`
     - \[追加\] `bytemuck@1`の`extern_crate_alloc`フィーチャ
 - \[Rust,Python\] `SynthesisStream`が元の`Synthesizer`の参照を丸ごと持たなくなります。Rust APIではシグネチャを保つために引き続きライフタイムパラメータを持ちますが、`into_static`というメソッドで`'static`にできます。これにより、`SynthesisStream`がまだ空ではない間に以下のことが可能になります ([#1505])。
     - 対象の音声モデルに対して`unload_voice_model`を行った後に、`SynthesisStream`での音声合成を続ける。以前は`StyleNotFound`エラーになっていました。

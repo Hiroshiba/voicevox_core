@@ -66,6 +66,10 @@ ort = { workspace = true, features = ["std", "ndarray", "tracing", "api-17", "al
 ouroboros.workspace = true
 pastey.workspace = true
 phf = { workspace = true, features = ["macros"] }
+rand = { workspace = true, default-features = false }
+rand_core = { workspace = true, default-features = false }
+rand_distr.workspace = true
+rand_pcg.workspace = true
 ref-cast.workspace = true
 regex.workspace = true
 rustversion.workspace = true
