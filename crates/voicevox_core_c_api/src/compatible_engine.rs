@@ -6,7 +6,7 @@ use std::{
 };
 
 use libc::c_int;
-
+use ndarray::{ArrayView, ArrayView2};
 use tracing::warn;
 use voicevox_core::{
     __internal::interop::{PerformInference as _, TALK_WAVE_SAMPLES_PER_FRAME, ToJsonValue as _},
@@ -120,12 +120,12 @@ static VOICE_MODEL_SET: LazyLock<VoiceModelSet> = LazyLock::new(|| {
 
         root_dir
             .read_dir()
-            .and_then(|entries| entries.collect::<std::result::Result<Vec<_>, _>>())
+            .and_then(|entries| entries.collect::<Result<Vec<_>, _>>())
             .unwrap_or_else(|e| panic!("{}が読めませんでした: {e}", root_dir.display()))
             .into_iter()
             .filter(|entry| entry.path().extension().is_some_and(|ext| ext == "vvm"))
             .map(|entry| voicevox_core::blocking::VoiceModelFile::open(entry.path()).map(Arc::new))
-            .collect::<std::result::Result<_, _>>()
+            .collect::<Result<_, _>>()
             .unwrap()
     }
 
@@ -494,9 +494,7 @@ pub unsafe extern "C" fn render_audio_segment(
     let synthesizer = &*lock_synthesizer();
     let result = ensure_initialized!(synthesizer).render_audio_segment(
         // SAFETY: The safety contract must be upheld by the caller.
-        unsafe {
-            ndarray::ArrayView2::from_shape_ptr([length, feature_size], audio_feature).to_owned()
-        },
+        unsafe { ArrayView2::from_shape_ptr([length, feature_size], audio_feature).to_owned() },
         StyleId::new(unsafe { *speaker_id as u32 }),
     );
     match result {
@@ -547,9 +545,9 @@ pub unsafe extern "C" fn predict_sing_consonant_length_forward(
     let synthesizer = &*lock_synthesizer();
     let result = ensure_initialized!(synthesizer).predict_sing_consonant_length(
         // SAFETY: The safety contract must be upheld by the caller.
-        unsafe { ndarray::ArrayView::from_shape_ptr([length], consonant) }.to_owned(),
-        unsafe { ndarray::ArrayView::from_shape_ptr([length], vowel) }.to_owned(),
-        unsafe { ndarray::ArrayView::from_shape_ptr([length], note_duration) }.to_owned(),
+        unsafe { ArrayView::from_shape_ptr([length], consonant) }.to_owned(),
+        unsafe { ArrayView::from_shape_ptr([length], vowel) }.to_owned(),
+        unsafe { ArrayView::from_shape_ptr([length], note_duration) }.to_owned(),
         StyleId::new(unsafe { *speaker_id as u32 }),
     );
     match result {
@@ -611,9 +609,9 @@ pub unsafe extern "C" fn predict_sing_f0_forward_v2(
     let synthesizer = &*lock_synthesizer();
     let result = ensure_initialized!(synthesizer).predict_sing_f0_v2(
         // SAFETY: The safety contract must be upheld by the caller.
-        unsafe { ndarray::ArrayView::from_shape_ptr([length], phoneme) }.to_owned(),
-        unsafe { ndarray::ArrayView::from_shape_ptr([length], note) }.to_owned(),
-        unsafe { ndarray::ArrayView::from_shape_ptr([length], initial_noise) }.to_owned(),
+        unsafe { ArrayView::from_shape_ptr([length], phoneme) }.to_owned(),
+        unsafe { ArrayView::from_shape_ptr([length], note) }.to_owned(),
+        unsafe { ArrayView::from_shape_ptr([length], initial_noise) }.to_owned(),
         StyleId::new(unsafe { *speaker_id as u32 }),
     );
     match result {
@@ -684,11 +682,11 @@ pub unsafe extern "C" fn predict_sing_volume_forward_v2(
     let synthesizer = &*lock_synthesizer();
     let result = ensure_initialized!(synthesizer).predict_sing_volume_v2(
         // SAFETY: The safety contract must be upheld by the caller.
-        unsafe { ndarray::ArrayView::from_shape_ptr([length], phoneme) }.to_owned(),
-        unsafe { ndarray::ArrayView::from_shape_ptr([length], note) }.to_owned(),
-        unsafe { ndarray::ArrayView::from_shape_ptr([length], f0) }.to_owned(),
-        unsafe { ndarray::ArrayView::from_shape_ptr([length], tension) }.to_owned(),
-        unsafe { ndarray::ArrayView::from_shape_ptr([length], initial_noise) }.to_owned(),
+        unsafe { ArrayView::from_shape_ptr([length], phoneme) }.to_owned(),
+        unsafe { ArrayView::from_shape_ptr([length], note) }.to_owned(),
+        unsafe { ArrayView::from_shape_ptr([length], f0) }.to_owned(),
+        unsafe { ArrayView::from_shape_ptr([length], tension) }.to_owned(),
+        unsafe { ArrayView::from_shape_ptr([length], initial_noise) }.to_owned(),
         StyleId::new(unsafe { *speaker_id as u32 }),
     );
     match result {
@@ -741,9 +739,9 @@ pub unsafe extern "C" fn sf_decode_forward(
     let synthesizer = &*lock_synthesizer();
     let result = ensure_initialized!(synthesizer).sf_decode(
         // SAFETY: The safety contract must be upheld by the caller.
-        unsafe { ndarray::ArrayView::from_shape_ptr([length], phoneme) }.to_owned(),
-        unsafe { ndarray::ArrayView::from_shape_ptr([length], f0) }.to_owned(),
-        unsafe { ndarray::ArrayView::from_shape_ptr([length], volume) }.to_owned(),
+        unsafe { ArrayView::from_shape_ptr([length], phoneme) }.to_owned(),
+        unsafe { ArrayView::from_shape_ptr([length], f0) }.to_owned(),
+        unsafe { ArrayView::from_shape_ptr([length], volume) }.to_owned(),
         StyleId::new(unsafe { *speaker_id as u32 }),
     );
     match result {
@@ -797,10 +795,10 @@ pub unsafe extern "C" fn sf_decode_forward_v2(
     let synthesizer = &*lock_synthesizer();
     let result = ensure_initialized!(synthesizer).sf_decode_v2(
         // SAFETY: The safety contract must be upheld by the caller.
-        unsafe { ndarray::ArrayView::from_shape_ptr([length], phoneme) }.to_owned(),
-        unsafe { ndarray::ArrayView::from_shape_ptr([length], f0) }.to_owned(),
-        unsafe { ndarray::ArrayView::from_shape_ptr([length], volume) }.to_owned(),
-        unsafe { ndarray::ArrayView::from_shape_ptr([length], tension) }.to_owned(),
+        unsafe { ArrayView::from_shape_ptr([length], phoneme) }.to_owned(),
+        unsafe { ArrayView::from_shape_ptr([length], f0) }.to_owned(),
+        unsafe { ArrayView::from_shape_ptr([length], volume) }.to_owned(),
+        unsafe { ArrayView::from_shape_ptr([length], tension) }.to_owned(),
         StyleId::new(unsafe { *speaker_id as u32 }),
     );
     match result {

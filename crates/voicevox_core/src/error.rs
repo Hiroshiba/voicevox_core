@@ -233,7 +233,7 @@ pub enum ErrorKind {
     __NonExhaustive,
 }
 
-pub(crate) type LoadModelResult<T> = std::result::Result<T, LoadModelError>;
+pub(crate) type LoadModelResult<T> = Result<T, LoadModelError>;
 
 /// 音声モデル読み込みのエラー。
 #[derive(Error, Debug)]

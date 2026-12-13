@@ -31,7 +31,7 @@ pub(crate) fn ensure_non_nan_finite(
     xs.iter()
         .copied()
         .map(TryInto::try_into)
-        .collect::<std::result::Result<_, _>>()
+        .collect::<Result<_, _>>()
         .map_err(|_| {
             let invalid = &chain!(
                 xs.iter().copied().any(f32::is_nan).then_some("NaN"),
@@ -62,7 +62,7 @@ pub(crate) fn ensure_positive_finite(
     xs.iter()
         .copied()
         .map(TryInto::try_into)
-        .collect::<std::result::Result<_, _>>()
+        .collect::<Result<_, _>>()
         .map_err(|_| {
             let invalid = &chain!(
                 xs.iter().copied().any(f32::is_nan).then_some("NaN"),
@@ -87,9 +87,7 @@ pub(crate) fn ensure_positive_finite(
 /// # Panics
 ///
 /// `internal_state.nrows()`が`2 * TALK_WAVE_SAMPLES_PER_FRAME * MARGIN`より小さいならパニックする。
-pub(crate) fn trim_margin_from_wave(
-    wave_with_margin: ndarray::Array1<f32>,
-) -> ndarray::Array1<f32> {
+pub(crate) fn trim_margin_from_wave(wave_with_margin: Array1<f32>) -> Array1<f32> {
     let len = wave_with_margin.len();
     if len < 2 * TALK_WAVE_SAMPLES_PER_FRAME * MARGIN {
         panic!("too short: {len}");

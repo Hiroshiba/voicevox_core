@@ -9,6 +9,7 @@ use std::{
 
 use duplicate::duplicate_item;
 use easy_ext::ext;
+use ndarray::ArrayView2;
 use ref_cast::{RefCastCustom, ref_cast_custom};
 
 use crate::{
@@ -161,7 +162,7 @@ impl<'a> AudioFeatureSlice<'a> {
 
     /// 指定した音声区間に対応する特徴量を両端にマージンを追加した上で切り出す
     #[track_caller]
-    pub(crate) fn segment_with_margin(self) -> ndarray::ArrayView2<'a, f32> {
+    pub(crate) fn segment_with_margin(self) -> ArrayView2<'a, f32> {
         let (start, end) = self.range;
         (&self.audio_feature.internal_state[start..end + 2 * MARGIN]).into()
     }

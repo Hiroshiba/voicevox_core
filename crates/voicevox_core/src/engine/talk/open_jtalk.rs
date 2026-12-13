@@ -37,7 +37,7 @@ struct Inner {
 }
 
 impl Inner {
-    fn new(open_jtalk_dict_dir: impl AsRef<Utf8Path>) -> crate::result::Result<Self> {
+    fn new(open_jtalk_dict_dir: impl AsRef<Utf8Path>) -> crate::Result<Self> {
         let dict_dir = open_jtalk_dict_dir.as_ref().to_owned();
 
         let mut resources = Resources {
@@ -60,7 +60,7 @@ impl Inner {
     }
 
     // TODO: 中断可能にする
-    fn use_user_dict(&self, words: &str) -> crate::result::Result<()> {
+    fn use_user_dict(&self, words: &str) -> crate::Result<()> {
         // 空の辞書を読み込もうとするとクラッシュするのでユーザー辞書なしでロード
         if words.is_empty() {
             self.load_with_userdic(None)
@@ -99,7 +99,7 @@ impl Inner {
         }
     }
 
-    fn load_with_userdic(&self, dict_path: Option<&Utf8Path>) -> crate::result::Result<()> {
+    fn load_with_userdic(&self, dict_path: Option<&Utf8Path>) -> crate::Result<()> {
         let Resources { mecab, .. } = &mut *self.resources.lock().unwrap();
 
         mecab
@@ -206,7 +206,7 @@ pub(crate) mod blocking {
 
     impl self::OpenJtalk {
         #[cfg_attr(doc, doc(alias = "voicevox_open_jtalk_rc_new"))]
-        pub fn new(open_jtalk_dict_dir: impl AsRef<Utf8Path>) -> crate::result::Result<Self> {
+        pub fn new(open_jtalk_dict_dir: impl AsRef<Utf8Path>) -> crate::Result<Self> {
             Inner::new(open_jtalk_dict_dir).map(Into::into).map(Self)
         }
 
@@ -214,10 +214,7 @@ pub(crate) mod blocking {
         ///
         /// この関数を呼び出した後にユーザー辞書を変更した場合は、再度この関数を呼ぶ必要がある。
         #[cfg_attr(doc, doc(alias = "voicevox_open_jtalk_rc_use_user_dict"))]
-        pub fn use_user_dict(
-            &self,
-            user_dict: &crate::blocking::UserDict,
-        ) -> crate::result::Result<()> {
+        pub fn use_user_dict(&self, user_dict: &crate::blocking::UserDict) -> crate::Result<()> {
             let words = &user_dict.to_mecab_format();
             self.0.use_user_dict(words)
         }
@@ -275,7 +272,7 @@ pub(crate) mod nonblocking {
     pub struct OpenJtalk(pub(in super::super) super::blocking::OpenJtalk);
 
     impl self::OpenJtalk {
-        pub async fn new(open_jtalk_dict_dir: impl AsRef<Utf8Path>) -> crate::result::Result<Self> {
+        pub async fn new(open_jtalk_dict_dir: impl AsRef<Utf8Path>) -> crate::Result<Self> {
             let open_jtalk_dict_dir = open_jtalk_dict_dir.as_ref().to_owned();
             let blocking =
                 crate::task::asyncify(|| super::blocking::OpenJtalk::new(open_jtalk_dict_dir))
@@ -289,7 +286,7 @@ pub(crate) mod nonblocking {
         pub async fn use_user_dict(
             &self,
             user_dict: &crate::nonblocking::UserDict,
-        ) -> crate::result::Result<()> {
+        ) -> crate::Result<()> {
             let inner = self.0.0.clone();
             let words = user_dict.to_mecab_format();
             crate::task::asyncify(move || inner.use_user_dict(&words)).await
