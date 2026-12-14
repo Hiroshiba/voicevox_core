@@ -744,8 +744,6 @@ pub(crate) mod nonblocking {
 
 #[cfg(test)]
 mod tests {
-    use std::path::Path;
-
     use rstest::rstest;
     use serde_json::json;
 
@@ -784,13 +782,15 @@ mod tests {
             StyleType::Sing,
         ])])
         .unwrap();
-        let header = VoiceModelHeader::new(manifest, &metas, Path::new("test.vvm")).unwrap();
+        let header = VoiceModelHeader::new(manifest, &metas, "test.vvm".as_ref()).unwrap();
 
-        let rates = header.extended_metas()[0]
+        let rates: [_; _] = header.extended_metas()[0]
             .styles()
             .map(|style| style.high_sampling_rate.get())
-            .collect::<Vec<_>>();
-        assert_eq!(rates, [expected; 3]);
+            .collect::<Vec<_>>()
+            .try_into()
+            .unwrap();
+        assert_eq!([expected; 3], rates);
     }
 
     #[rstest]

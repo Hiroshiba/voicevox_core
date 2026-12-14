@@ -31,13 +31,13 @@ impl TryFrom<ManifestBodyV3> for ManifestBody {
         let has_24khz_output = domains.frame_decode_v1.is_some()
             || domains.talk.is_some()
             || domains.streaming_talk.is_some();
-        let high_sampling_rate = match (&domains.frame_decode_v2, &domains.singing_teacher_v2) {
-            (Some(_), _) if has_24khz_output => {
+        let high_sampling_rate = match domains.frame_decode_v2 {
+            Some(_) if has_24khz_output => {
                 return Err("`frame_decode_v2`は\
                             `frame_decode_v1`、`talk`、`streaming_talk`のいずれとも併用できません");
             }
-            (Some(_), Some(_)) | (Some(_), None) | (None, Some(_)) => HIGH_SAMPLING_RATE,
-            (None, None) => DEFAULT_SAMPLING_RATE,
+            Some(_) => HIGH_SAMPLING_RATE,
+            None => DEFAULT_SAMPLING_RATE,
         };
 
         Ok(Self {
