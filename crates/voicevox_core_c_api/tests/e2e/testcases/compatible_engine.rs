@@ -1,4 +1,4 @@
-// エンジンを起動してyukarin_s・yukarin_sa・decodeの推論を行う
+// エンジンを起動してトークとソングの推論を行う
 
 use std::collections::HashMap;
 use std::sync::LazyLock;
@@ -210,6 +210,59 @@ impl assert_cdylib::TestCase for TestCase {
         assert!(wave3.iter().copied().all(f32::is_normal));
         float_assert::close_l1(&wave2, &wave, 0.001);
         float_assert::close_l1(&wave3, &wave, 0.001);
+
+        // サンプルモデルの`singing_teacher`はv1のみ。
+        {
+            const LEN: usize = 8;
+            let mut style_id = 6000;
+            let mut phoneme: [i64; LEN] = [0, 37, 14, 35, 6, 37, 30, 0];
+            let mut note: [i64; LEN] = [0, 30, 30, 40, 40, 50, 50, 0];
+            let mut f0 = [f32::NAN; LEN];
+            let mut volume = [f32::NAN; LEN];
+
+            // SAFETY: All frame arrays have LEN elements and the outputs are valid for writes.
+            unsafe {
+                assert!(lib.predict_sing_f0_forward(
+                    LEN as i64,
+                    phoneme.as_mut_ptr(),
+                    note.as_mut_ptr(),
+                    &mut style_id,
+                    f0.as_mut_ptr(),
+                ));
+                assert!(f0.iter().copied().all(f32::is_finite));
+                assert!(lib.predict_sing_volume_forward(
+                    LEN as i64,
+                    phoneme.as_mut_ptr(),
+                    note.as_mut_ptr(),
+                    f0.as_mut_ptr(),
+                    &mut style_id,
+                    volume.as_mut_ptr(),
+                ));
+                assert!(volume.iter().copied().all(f32::is_finite));
+
+                // v2の関数はv1にフォールバックしない。
+                let mut initial_noise = [0.; LEN];
+                let mut tension = [0.; LEN];
+                assert!(!lib.predict_sing_f0_forward_v2(
+                    LEN as i64,
+                    phoneme.as_mut_ptr(),
+                    note.as_mut_ptr(),
+                    initial_noise.as_mut_ptr(),
+                    &mut style_id,
+                    f0.as_mut_ptr(),
+                ));
+                assert!(!lib.predict_sing_volume_forward_v2(
+                    LEN as i64,
+                    phoneme.as_mut_ptr(),
+                    note.as_mut_ptr(),
+                    f0.as_mut_ptr(),
+                    tension.as_mut_ptr(),
+                    initial_noise.as_mut_ptr(),
+                    &mut style_id,
+                    volume.as_mut_ptr(),
+                ));
+            }
+        }
 
         // SAFETY: `finalize` has no safety requirements.
         unsafe { lib.finalize() };

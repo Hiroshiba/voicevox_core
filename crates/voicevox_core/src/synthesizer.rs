@@ -2906,6 +2906,19 @@ pub(crate) mod blocking {
                 .block_on()
         }
 
+        // F0と音量の予測ではv2でv1を代替できないため、各バージョンのモデルを明示的に指定する。
+        pub fn predict_sing_f0_v1(
+            &self,
+            phoneme: Array1<i64>,
+            note: Array1<i64>,
+            style_id: StyleId,
+        ) -> crate::Result<Array1<f32>> {
+            self.0
+                .inferer::<SingingTeacherV1Domain>(style_id)?
+                .predict_sing_f0_v1(phoneme, note)
+                .block_on()
+        }
+
         pub fn predict_sing_f0_v2(
             &self,
             phoneme: Array1<i64>,
@@ -2916,6 +2929,19 @@ pub(crate) mod blocking {
             self.0
                 .inferer::<SingingTeacherV2Domain>(style_id)?
                 .predict_sing_f0_v2(phoneme, note, initial_noise)
+                .block_on()
+        }
+
+        pub fn predict_sing_volume_v1(
+            &self,
+            phoneme: Array1<i64>,
+            note: Array1<i64>,
+            f0: Array1<f32>,
+            style_id: StyleId,
+        ) -> crate::Result<Array1<f32>> {
+            self.0
+                .inferer::<SingingTeacherV1Domain>(style_id)?
+                .predict_sing_volume_v1(phoneme, note, f0)
                 .block_on()
         }
 

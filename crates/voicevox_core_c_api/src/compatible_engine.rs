@@ -572,15 +572,53 @@ pub unsafe extern "C" fn predict_sing_consonant_length_forward(
     }
 }
 
+/// # Safety
+///
+/// - `phoneme`はRustの`&[i64; length as usize]`として解釈できなければならない。
+/// - `note`はRustの`&[i64; length as usize]`として解釈できなければならない。
+/// - `speaker_id`はRustの`&[i64; 1]`として解釈できなければならない。
+/// - `output`はRustの`&mut [MaybeUninit<f32>; length as usize]`として解釈できなければならない。
 #[unsafe(no_mangle)] // SAFETY: voicevox_core_c_apiを構成するライブラリの中に、これと同名のシンボルは存在しない
-pub extern "C" fn predict_sing_f0_forward(
-    _length: i64,
-    _phoneme: *mut i64,
-    _note: *mut i64,
-    _speaker_id: *mut i64,
-    _output: *mut f32,
+pub unsafe extern "C" fn predict_sing_f0_forward(
+    length: i64,
+    phoneme: *mut i64,
+    note: *mut i64,
+    speaker_id: *mut i64,
+    output: *mut f32,
 ) -> bool {
-    unimplemented!("`predict_sing_f0_forward` has been dropped");
+    init_logger_once(LibMode::CompatibleEngine);
+    assert_aligned(phoneme);
+    assert_aligned(note);
+    assert_aligned(speaker_id);
+    assert_aligned(output);
+    let length = length as usize;
+    let synthesizer = &*lock_synthesizer();
+    let result = ensure_initialized!(synthesizer).predict_sing_f0_v1(
+        // SAFETY: The safety contract must be upheld by the caller.
+        unsafe { ArrayView::from_shape_ptr([length], phoneme) }.to_owned(),
+        unsafe { ArrayView::from_shape_ptr([length], note) }.to_owned(),
+        StyleId::new(unsafe { *speaker_id as u32 }),
+    );
+    match result {
+        Ok(output_arr) => {
+            let output_len = length;
+            if output_arr.len() != output_len {
+                panic!("expected {}, got {}", output_len, output_arr.len());
+            }
+            let output_arr = output_arr.as_standard_layout();
+            // SAFETY: The safety contract must be upheld by the caller.
+            unsafe {
+                output_arr
+                    .as_ptr()
+                    .copy_to_nonoverlapping(output, output_len);
+            }
+            true
+        }
+        Err(err) => {
+            set_message(&format!("{err}"));
+            false
+        }
+    }
 }
 
 /// # Safety
@@ -630,24 +668,63 @@ pub unsafe extern "C" fn predict_sing_f0_forward_v2(
             true
         }
         Err(err) => {
-            // FIXME: 新しいENGINE＋新しいCORE＋古いVVMという組み合わせのために、
-            // `initial_noise`を捨ててv1にフォールバックできるようにする。
             set_message(&format!("{err}"));
             false
         }
     }
 }
 
+/// # Safety
+///
+/// - `phoneme`はRustの`&[i64; length as usize]`として解釈できなければならない。
+/// - `note`はRustの`&[i64; length as usize]`として解釈できなければならない。
+/// - `f0`はRustの`&[f32; length as usize]`として解釈できなければならない。
+/// - `speaker_id`はRustの`&[i64; 1]`として解釈できなければならない。
+/// - `output`はRustの`&mut [MaybeUninit<f32>; length as usize]`として解釈できなければならない。
 #[unsafe(no_mangle)] // SAFETY: voicevox_core_c_apiを構成するライブラリの中に、これと同名のシンボルは存在しない
-pub extern "C" fn predict_sing_volume_forward(
-    _length: i64,
-    _phoneme: *mut i64,
-    _note: *mut i64,
-    _f0: *mut f32,
-    _speaker_id: *mut i64,
-    _output: *mut f32,
+pub unsafe extern "C" fn predict_sing_volume_forward(
+    length: i64,
+    phoneme: *mut i64,
+    note: *mut i64,
+    f0: *mut f32,
+    speaker_id: *mut i64,
+    output: *mut f32,
 ) -> bool {
-    unimplemented!("`predict_sing_volume_forward` has been dropped");
+    init_logger_once(LibMode::CompatibleEngine);
+    assert_aligned(phoneme);
+    assert_aligned(note);
+    assert_aligned(f0);
+    assert_aligned(speaker_id);
+    assert_aligned(output);
+    let length = length as usize;
+    let synthesizer = &*lock_synthesizer();
+    let result = ensure_initialized!(synthesizer).predict_sing_volume_v1(
+        // SAFETY: The safety contract must be upheld by the caller.
+        unsafe { ArrayView::from_shape_ptr([length], phoneme) }.to_owned(),
+        unsafe { ArrayView::from_shape_ptr([length], note) }.to_owned(),
+        unsafe { ArrayView::from_shape_ptr([length], f0) }.to_owned(),
+        StyleId::new(unsafe { *speaker_id as u32 }),
+    );
+    match result {
+        Ok(output_arr) => {
+            let output_len = length;
+            if output_arr.len() != output_len {
+                panic!("expected {}, got {}", output_len, output_arr.len());
+            }
+            let output_arr = output_arr.as_standard_layout();
+            // SAFETY: The safety contract must be upheld by the caller.
+            unsafe {
+                output_arr
+                    .as_ptr()
+                    .copy_to_nonoverlapping(output, output_len);
+            }
+            true
+        }
+        Err(err) => {
+            set_message(&format!("{err}"));
+            false
+        }
+    }
 }
 
 /// # Safety
@@ -705,8 +782,6 @@ pub unsafe extern "C" fn predict_sing_volume_forward_v2(
             true
         }
         Err(err) => {
-            // FIXME: 新しいENGINE＋新しいCORE＋古いVVMという組み合わせのために、
-            // `tension`と`initial_noise`を捨ててv1にフォールバックできるようにする。
             set_message(&format!("{err}"));
             false
         }
