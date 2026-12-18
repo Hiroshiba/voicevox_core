@@ -23,11 +23,18 @@ pub(in super::super) struct ManifestBodyV3 {
     domains: InferenceDomainMap<ManifestDomains>,
 }
 
+// こういうルールは`ManifestBodyV3`のコンストラクト時に起動する方が綺麗ではあるが、
+// `ManifestBody`になる前に機能しておけばとりあえずよいこととする。
 impl TryFrom<ManifestBodyV3> for ManifestBody {
     type Error = &'static str;
 
     fn try_from(v3: ManifestBodyV3) -> Result<Self, Self::Error> {
-        let domains = v3.domains;
+        let ManifestBodyV3 { domains, .. } = v3;
+
+        if domains.singing_teacher_v1.is_some() && domains.singing_teacher_v2.is_some() {
+            return Err("`singing_teacher_v2`は``singing_teacher_v1`と併用できません");
+        }
+
         let has_24khz_output = domains.frame_decode_v1.is_some()
             || domains.talk.is_some()
             || domains.streaming_talk.is_some();
