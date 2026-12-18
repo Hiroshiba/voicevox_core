@@ -1,4 +1,17 @@
 //! `vvm_format_version=1`での`Manifest`と`CharacterMeta`。
+//!
+//! ## 最新版（[`v3`]）との違い
+//!
+//! - 以下の`InferenceDomain`を受け付けない。
+//!     - `streaming_talk`
+//!     - `singing_teacher_v2`
+//!     - `frame_decode_v2`
+//! - 以下の`InferenceDomain`の名前が異なる。
+//!     - `singing_teacher_v1`が`singing_teacher`
+//!     - `frame_decode_v1`が`frame_decode`
+//! - metasでは[`StyleType::StreamingTalk`]を受け付けない。
+//!
+//! [`v3`]: super::v3
 
 use serde::Deserialize;
 
