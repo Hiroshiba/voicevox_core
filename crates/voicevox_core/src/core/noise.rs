@@ -36,30 +36,15 @@ pub fn generate_initial_noises(length: usize, seed: i32, offset: i32) -> Array1<
 }
 
 #[cfg(test)]
-mod tests {
-    use std::fmt::Write as _;
+#[path = "noise/snapshot.rs"] // build.rsからもこのファイルを読み込むため、rustfmt用に明示する。
+mod snapshot;
 
-    use itertools::Itertools as _;
+#[cfg(test)]
+mod tests {
     use ndarray::s;
-    use pretty_assertions::assert_str_eq;
     use rstest::rstest;
 
     use super::generate_initial_noises;
-
-    // 依存クレートの更新などで、同じseedとoffsetから生成されるノイズが変わらないか確認する。
-    #[test]
-    fn initial_noises_match_snapshot() {
-        let expected = include_str!("noise/snapshot.txt").replace("\r\n", "\n");
-        let mut actual = String::new();
-        for seed in [-1, 0, 15, 42] {
-            for offset in [-257, -1, 0, 1, 255, 1023, 1_000_000_000] {
-                let noises = generate_initial_noises(8, seed, offset);
-                let bits = noises.iter().map(|x| x.to_bits()).format(" ");
-                writeln!(actual, "seed={seed} offset={offset} {bits:08x}").unwrap();
-            }
-        }
-        assert_str_eq!(expected, actual);
-    }
 
     #[rstest]
     #[case(i32::MIN, i32::MIN)]

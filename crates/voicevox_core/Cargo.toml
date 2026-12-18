@@ -102,6 +102,12 @@ tracing-subscriber.workspace = true
 waveadapter.workspace = true
 
 [build-dependencies]
+ndarray.workspace = true
+num-integer.workspace = true
+rand = { workspace = true, default-features = false }
+rand_chacha.workspace = true
+rand_core = { workspace = true, default-features = false }
+rand_distr = { workspace = true, features = ["std_math"] }
 voicevox_core_build_features.workspace = true
 
 [target."cfg(windows)".dependencies]

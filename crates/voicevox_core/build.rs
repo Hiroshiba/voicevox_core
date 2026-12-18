@@ -1,5 +1,12 @@
 use std::{env, sync::LazyLock};
 
+use self::noise::generate_initial_noises;
+
+#[path = "src/core/noise.rs"]
+mod noise;
+#[path = "src/core/noise/snapshot.rs"]
+mod noise_snapshot;
+
 #[cfg(not(any(feature = "load-onnxruntime", feature = "link-onnxruntime")))]
 compile_error!("either `load-onnxruntime` or `link-onnxruntime` must be enabled");
 
@@ -14,6 +21,9 @@ fn main() -> Result<(), build_features::Error> {
 
     println!("cargo::rerun-if-changed=build.rs");
     println!("cargo::rerun-if-env-changed={ENV_TARGET_ENV}");
+
+    // 依存クレートの更新で乱数列が変わったら、利用側のビルドでも検出する。
+    noise_snapshot::initial_noises_match_snapshot();
 
     if cfg!(feature = "load-onnxruntime") && env::var(ENV_TARGET_ENV).is_ok_and(|s| s == "musl") {
         println!(
