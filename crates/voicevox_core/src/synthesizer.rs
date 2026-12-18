@@ -4487,8 +4487,11 @@ mod tests {
     use super::{AccelerationMode, AsInner as _, DEFAULT_HEAVY_INFERENCE_CANCELLABLE};
     use crate::{
         AccentPhrase, FramePhoneme, Note, NoteId, Score, StyleId,
-        core::infer::domains::{
-            FrameDecodeV1Domain, SingingTeacherV1Domain, StreamingTalkDomain, TalkDomain,
+        core::{
+            infer::domains::{
+                FrameDecodeV1Domain, SingingTeacherV1Domain, StreamingTalkDomain, TalkDomain,
+            },
+            status::{Inferer, MaybeLegacyInferer},
         },
         engine::{WAV_PREFIX_LEN, talk::Mora},
         frame::TALK_WAVE_SAMPLES_PER_FRAME,
@@ -4709,8 +4712,10 @@ mod tests {
         // 現行のVVMではトークのモデルは必ず24 kHzなので、他のレートはここで設定する。
         if let Some(rate) = sampling_rate_override {
             match &mut inferer {
-                super::MaybeLegacyInferer::Legacy(i) => i.sampling_rate = rate,
-                super::MaybeLegacyInferer::Modern(i) => i.sampling_rate = rate,
+                MaybeLegacyInferer::Legacy(Inferer { sampling_rate, .. })
+                | MaybeLegacyInferer::Modern(Inferer { sampling_rate, .. }) => {
+                    *sampling_rate = rate
+                }
             }
             assert_eq!(inferer.sampling_rate(), rate);
         }
