@@ -550,7 +550,7 @@ impl VoiceModelHeader {
             .cloned()
             .map(|meta| ExtendedCharacter {
                 meta,
-                high_sampling_rate: self.manifest.high_sampling_rate,
+                sampling_rate: self.manifest.sampling_rate,
             })
             .collect()
     }
@@ -758,7 +758,7 @@ mod tests {
     #[rstest]
     #[case("frame_decode_v1", "sf_decode", 24000)]
     #[case("frame_decode_v2", "sf_decode_v2", 48000)]
-    fn extended_metas_use_manifest_high_sampling_rate(
+    fn extended_metas_use_manifest_sampling_rate(
         #[case] domain: &str,
         #[case] operation: &str,
         #[case] expected: u32,
@@ -786,7 +786,7 @@ mod tests {
 
         let rates: [_; _] = header.extended_metas()[0]
             .styles()
-            .map(|style| style.high_sampling_rate.get())
+            .map(|style| style.sampling_rate.get())
             .collect::<Vec<_>>()
             .try_into()
             .unwrap();

@@ -99,21 +99,21 @@ pub(crate) struct ExtendedCharacter {
     /// [`ManifestBody`]が持っていたサンプリングレート。
     ///
     /// [`ManifestBody`]: super::voice_model::manifest::ManifestBody
-    pub(crate) high_sampling_rate: NonZero<u32>,
+    pub(crate) sampling_rate: NonZero<u32>,
 }
 
 impl ExtendedCharacter {
     pub(crate) fn styles(&self) -> impl Iterator<Item = ExtendedStyleMeta<'_>> {
         self.meta.styles.iter().map(|meta| ExtendedStyleMeta {
             meta,
-            high_sampling_rate: self.high_sampling_rate,
+            sampling_rate: self.sampling_rate,
         })
     }
 }
 
 pub(crate) struct ExtendedStyleMeta<'a> {
     pub(crate) meta: &'a StyleMeta,
-    pub(crate) high_sampling_rate: NonZero<u32>,
+    pub(crate) sampling_rate: NonZero<u32>,
 }
 
 /// <i>キャラクター</i>のメタ情報。

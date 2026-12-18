@@ -13,7 +13,7 @@ use crate::{
     frame::DEFAULT_SAMPLING_RATE,
 };
 
-const HIGH_SAMPLING_RATE: NonZero<u32> = NonZero::new(48000).unwrap();
+const FRAME_DECODE_V2_SAMPLING_RATE: NonZero<u32> = NonZero::new(48000).unwrap();
 
 #[derive(Deserialize)]
 pub(in super::super) struct ManifestBodyV3 {
@@ -31,19 +31,19 @@ impl TryFrom<ManifestBodyV3> for ManifestBody {
         let has_24khz_output = domains.frame_decode_v1.is_some()
             || domains.talk.is_some()
             || domains.streaming_talk.is_some();
-        let high_sampling_rate = match domains.frame_decode_v2 {
+        let sampling_rate = match domains.frame_decode_v2 {
             Some(_) if has_24khz_output => {
                 return Err("`frame_decode_v2`は\
                             `frame_decode_v1`、`talk`、`streaming_talk`のいずれとも併用できません");
             }
-            Some(_) => HIGH_SAMPLING_RATE,
+            Some(_) => FRAME_DECODE_V2_SAMPLING_RATE,
             None => DEFAULT_SAMPLING_RATE,
         };
 
         Ok(Self {
             id: v3.id,
             metas_filename: v3.metas_filename,
-            high_sampling_rate,
+            sampling_rate,
             domains,
         })
     }

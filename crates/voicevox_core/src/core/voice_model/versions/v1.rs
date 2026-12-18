@@ -27,7 +27,7 @@ impl From<ManifestBodyV1> for ManifestBody {
         Self {
             id: v1.id,
             metas_filename: v1.metas_filename,
-            high_sampling_rate: DEFAULT_SAMPLING_RATE,
+            sampling_rate: DEFAULT_SAMPLING_RATE,
             domains: InferenceDomainMap {
                 talk: v1.talk,
                 streaming_talk: None,

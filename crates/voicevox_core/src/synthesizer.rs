@@ -761,11 +761,12 @@ trait AsInner {
         let inferer = self.inferer::<(FrameDecodeV1Domain, FrameDecodeV2Domain)>(style_id)?;
 
         let pcm = {
-            let (wave, sampling_rate) = match inferer {
-                MaybeLegacyInferer::Legacy(inferer) => inferer
-                    .sf_decode_v1(frame_phonemes, f0s, volumes, options.cancellable)
-                    .await
-                    .map(|wave| (wave, DEFAULT_SAMPLING_RATE)),
+            let wave = match &inferer {
+                MaybeLegacyInferer::Legacy(inferer) => {
+                    inferer
+                        .sf_decode_v1(frame_phonemes, f0s, volumes, options.cancellable)
+                        .await
+                }
                 MaybeLegacyInferer::Modern(_) => {
                     unimplemented!(
                         "`frame_decode_v2` operations are \
@@ -789,7 +790,7 @@ trait AsInner {
 
             to_s16le_pcm(
                 &wave.into_vec(),
-                sampling_rate,
+                inferer.sampling_rate(),
                 frame_audio_query.pcm_options(),
             )
         };
@@ -988,7 +989,7 @@ impl<A: infer::AsyncExt, R: InferenceRuntime>
             )
             .await?;
         Ok(wav_from_s16le(
-            &to_s16le_pcm(wave, DEFAULT_SAMPLING_RATE, audio_query.pcm_options()),
+            &to_s16le_pcm(wave, self.sampling_rate(), audio_query.pcm_options()),
             audio_query.output_sampling_rate.get().get(),
             audio_query.output_stereo,
         ))
@@ -1105,6 +1106,11 @@ impl<A: infer::AsyncExt, R: InferenceRuntime>
     ) -> crate::Result<Vec<f32>> {
         match self {
             Self::Legacy(inferer) => {
+                if inferer.sampling_rate != DEFAULT_SAMPLING_RATE {
+                    // 現時点ではここに到達することはないはず。
+                    // なお、もし解消を試みるならまず`TALK_WAVE_SAMPLES_PER_FRAME`を解体しなければならない。
+                    unimplemented!("must be {DEFAULT_SAMPLING_RATE} Hz for now");
+                }
                 let (length_with_padding, f0_with_padding, phoneme_with_padding) =
                     pad_decoder_feature(
                         f0,
@@ -1128,7 +1134,7 @@ impl<A: infer::AsyncExt, R: InferenceRuntime>
                 check_actual_sampling_rate(
                     len,
                     length_with_padding,
-                    DEFAULT_SAMPLING_RATE,
+                    inferer.sampling_rate,
                     "decode",
                 )?;
                 Ok(output
@@ -1194,7 +1200,7 @@ impl<A: infer::AsyncExt, R: InferenceRuntime> Inferer<A, R, StreamingTalkDomain>
         Ok(to_s16le_pcm(
             wave.as_slice()
                 .expect("`trim_margin_from_wave` should just trim an array"),
-            DEFAULT_SAMPLING_RATE,
+            self.sampling_rate,
             audio.pcm_options(),
         ))
     }
@@ -1280,6 +1286,11 @@ impl<A: infer::AsyncExt, R: InferenceRuntime> Inferer<A, R, StreamingTalkDomain>
 
     /// モデル`render_audio_segment`を実行する。
     async fn render_audio_segment(&self, spec: Array2<f32>) -> crate::Result<Array1<f32>> {
+        if self.sampling_rate != DEFAULT_SAMPLING_RATE {
+            // 現時点ではここに到達することはないはず。
+            // なお、もし解消を試みるならまず`TALK_WAVE_SAMPLES_PER_FRAME`を解体しなければならない。
+            unimplemented!("must be {DEFAULT_SAMPLING_RATE} Hz for now");
+        }
         let Some(frame_length) = NonZero::new(spec.nrows()) else {
             return Ok(Array1::zeros(0));
         };
@@ -1292,7 +1303,7 @@ impl<A: infer::AsyncExt, R: InferenceRuntime> Inferer<A, R, StreamingTalkDomain>
         check_actual_sampling_rate(
             wave.len(),
             frame_length,
-            DEFAULT_SAMPLING_RATE,
+            self.sampling_rate,
             "render_audio_segment",
         )?;
         Ok(wave)
@@ -1530,13 +1541,13 @@ impl<A: infer::AsyncExt, R: InferenceRuntime> Inferer<A, R, FrameDecodeV1Domain>
             .await?;
 
         let wave = wav.squeeze_into_1d()?;
-        check_actual_sampling_rate(wave.len(), frame_length, DEFAULT_SAMPLING_RATE, "sf_decode")?;
+        check_actual_sampling_rate(wave.len(), frame_length, self.sampling_rate, "sf_decode")?;
         Ok(wave)
     }
 }
 
 impl<A: infer::AsyncExt, R: InferenceRuntime> Inferer<A, R, FrameDecodeV2Domain> {
-    /// モデル`sf_decode_v2`を実行し、波形とそのサンプリングレートを返す。
+    /// モデル`sf_decode_v2`を実行し、出力を`Array1`にsqueezeする。
     async fn sf_decode_v2(
         &self,
         phoneme: Array1<i64>,
@@ -1544,14 +1555,14 @@ impl<A: infer::AsyncExt, R: InferenceRuntime> Inferer<A, R, FrameDecodeV2Domain>
         volume: Array1<f32>,
         tension: Array1<f32>,
         cancellable: A::Cancellable,
-    ) -> crate::Result<(Array1<f32>, NonZero<u32>)> {
+    ) -> crate::Result<Array1<f32>> {
         let frame_length = phoneme
             .len()
             .max(f0.len())
             .max(volume.len())
             .max(tension.len());
         let Some(frame_length) = NonZero::new(frame_length) else {
-            return Ok((Array1::zeros(0), self.high_sampling_rate));
+            return Ok(Array1::zeros(0));
         };
 
         let frame_decode_v2::SfDecodeV2Output { wav } = self
@@ -1568,13 +1579,8 @@ impl<A: infer::AsyncExt, R: InferenceRuntime> Inferer<A, R, FrameDecodeV2Domain>
             .await?;
 
         let wave = wav.squeeze_into_1d()?;
-        check_actual_sampling_rate(
-            wave.len(),
-            frame_length,
-            self.high_sampling_rate,
-            "sf_decode_v2",
-        )?;
-        Ok((wave, self.high_sampling_rate))
+        check_actual_sampling_rate(wave.len(), frame_length, self.sampling_rate, "sf_decode_v2")?;
+        Ok(wave)
     }
 }
 
@@ -1667,7 +1673,7 @@ impl<'a, A: AsyncExt> SynthesisStreamInner<'a, A> {
         let output_stereo = audio_query.output_stereo;
         let num_channels: u16 = if output_stereo { 2 } else { 1 };
         let repeat_count: u32 =
-            (output_sampling_rate / DEFAULT_SAMPLING_RATE) * num_channels as u32;
+            (output_sampling_rate / inferer.sampling_rate) * num_channels as u32;
         let render_pcm_length = (render_wave_length as u32 * repeat_count * 2) as usize;
         Ok(Self {
             inferer,
@@ -2981,12 +2987,10 @@ pub(crate) mod blocking {
             tension: Array1<f32>,
             style_id: StyleId,
         ) -> crate::Result<Array1<f32>> {
-            let (wave, _) = self
-                .0
+            self.0
                 .inferer::<FrameDecodeV2Domain>(style_id)?
                 .sf_decode_v2(phoneme, f0, volume, tension, ())
-                .block_on()?;
-            Ok(wave)
+                .block_on()
         }
     }
 
@@ -4651,8 +4655,17 @@ mod tests {
     }
 
     #[rstest]
+    #[case::talk(StyleId(1), None)]
+    #[case::streaming_talk(StyleId(302), None)]
+    #[should_panic(expected = "must be 24000 Hz for now")]
+    #[case::talk_48khz(StyleId(1), Some(non_zero!(48000u32)))]
+    #[should_panic(expected = "must be 24000 Hz for now")]
+    #[case::streaming_talk_48khz(StyleId(302), Some(non_zero!(48000u32)))]
     #[tokio::test]
-    async fn decode_works() {
+    async fn decode_works(
+        #[case] style_id: StyleId,
+        #[case] sampling_rate_override: Option<NonZero<u32>>,
+    ) {
         let syntesizer = super::nonblocking::Synthesizer::builder(
             crate::nonblocking::Onnxruntime::from_test_util_data()
                 .await
@@ -4689,10 +4702,19 @@ mod tests {
         set_one(30, 45..60);
         set_one(0, 60..69);
 
-        let output = syntesizer
+        let mut inferer = syntesizer
             .0
-            .inferer::<(TalkDomain, StreamingTalkDomain)>(StyleId(1))
-            .unwrap()
+            .inferer::<(TalkDomain, StreamingTalkDomain)>(style_id)
+            .unwrap();
+        // 現行のVVMではトークのモデルは必ず24 kHzなので、他のレートはここで設定する。
+        if let Some(rate) = sampling_rate_override {
+            match &mut inferer {
+                super::MaybeLegacyInferer::Legacy(i) => i.sampling_rate = rate,
+                super::MaybeLegacyInferer::Modern(i) => i.sampling_rate = rate,
+            }
+            assert_eq!(inferer.sampling_rate(), rate);
+        }
+        let output = inferer
             .decode(
                 F0_LENGTH,
                 PHONEME_SIZE,

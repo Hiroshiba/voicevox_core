@@ -237,7 +237,7 @@ impl<R: InferenceRuntime> LoadedModels<R> {
                         Inferer {
                             session_set: session_set.clone(),
                             inner_voice_id,
-                            high_sampling_rate: style.high_sampling_rate,
+                            sampling_rate: style.sampling_rate,
                             _marker: PhantomData,
                         }
                     })
@@ -454,13 +454,24 @@ pub(crate) enum MaybeLegacyInferer<A, R: InferenceRuntime, D1: InferenceDomain, 
     Modern(Inferer<A, R, D2>),
 }
 
+impl<A, R: InferenceRuntime, D1: InferenceDomain, D2: InferenceDomain>
+    MaybeLegacyInferer<A, R, D1, D2>
+{
+    pub(crate) fn sampling_rate(&self) -> NonZero<u32> {
+        match self {
+            Self::Legacy(inferer) => inferer.sampling_rate,
+            Self::Modern(inferer) => inferer.sampling_rate,
+        }
+    }
+}
+
 #[derive(Educe, derive_more::Debug)]
 #[educe(Clone)]
 pub(crate) struct Inferer<A, R: InferenceRuntime, D: InferenceDomain> {
     #[debug("_")]
     session_set: InferenceSessionSet<R, D>,
     inner_voice_id: InnerVoiceId,
-    pub(crate) high_sampling_rate: NonZero<u32>,
+    pub(crate) sampling_rate: NonZero<u32>,
     #[debug(ignore)]
     _marker: PhantomData<fn(A) -> A>,
 }
@@ -643,7 +654,7 @@ mod tests {
     }
 
     #[rstest]
-    fn inferer_keeps_style_high_sampling_rate(status: Status<InferenceRuntimeMock>) {
+    fn inferer_keeps_style_sampling_rate(status: Status<InferenceRuntimeMock>) {
         let h = header(uuid!("00000000-0000-4000-a000-000000000001"), [0]);
         status
             .insert_model(&h, &DUMMY_CONTENTS, OnExistingVoiceModelId::Error)
@@ -651,7 +662,7 @@ mod tests {
 
         let inferer = status.inferer::<(), TalkDomain>(0.into()).unwrap();
         status.unload_model(h.manifest.id).unwrap();
-        assert_eq!(inferer.high_sampling_rate.get(), 24000);
+        assert_eq!(inferer.sampling_rate.get(), 24000);
     }
 
     #[rstest]

@@ -139,10 +139,8 @@ pub(in super::super) struct Manifest {
 pub(in super::super) struct ManifestBody {
     pub(in super::super) id: VoiceModelId,
     pub(super) metas_filename: String,
-    /// 一部の[`InferenceOperation`]に対するサンプリングレート。
-    ///
-    /// [`InferenceOperation`]: super::super::infer::InferenceOperation
-    pub(super) high_sampling_rate: NonZero<u32>,
+    /// モデルが出力する波形のサンプリングレート（Hz）。
+    pub(super) sampling_rate: NonZero<u32>,
     pub(super) domains: InferenceDomainMap<ManifestDomains>,
 }
 
@@ -234,7 +232,7 @@ mod tests {
         let actual = serde_json::from_str::<Manifest>(input).map_err(|e| e.to_string());
         let actual = actual
             .as_ref()
-            .map(|manifest| manifest.body.high_sampling_rate.get())
+            .map(|manifest| manifest.body.sampling_rate.get())
             .map_err(Deref::deref);
         assert_eq!(expected, actual);
         Ok(())
@@ -258,12 +256,12 @@ mod tests {
             "vvm_format_version": 3,
             "id": uuid::Uuid::nil().to_string(),
             "metas_filename": "metas.json",
-            "high_sampling_rate": 48000
+            "sampling_rate": 48000
         });
         input[domain] = operations.iter().map(|&op| (op, file.clone())).collect();
 
         let manifest = serde_json::from_value::<Manifest>(input.clone()).unwrap();
-        assert_eq!(manifest.body.high_sampling_rate.get(), 24000);
+        assert_eq!(manifest.body.sampling_rate.get(), 24000);
 
         input["frame_decode_v2"] = json!({ "sf_decode_v2": file });
         let err = serde_json::from_value::<Manifest>(input)

@@ -17,7 +17,7 @@ pub(crate) fn to_s16le_pcm(
     options: PcmOptions,
 ) -> Vec<u8> {
     if base_sampling_rate != DEFAULT_SAMPLING_RATE {
-        unimplemented!("must be 24kHz for now");
+        unimplemented!("must be {DEFAULT_SAMPLING_RATE} Hz for now");
     }
     let PcmOptions {
         volume_scale,
