@@ -57,7 +57,7 @@ bypass = [
     { name = "generic-array", version = "0.14", build-script = "08fa30c4a2c1ad24fe5f987e721dfb20131f45ea5b5dc3e836dcf88a8e33248c" }, # https://docs.rs/crate/generic-array/0.14.6/source/build.rs
     { name = "getrandom", version = "0.3", build-script = "9280e324b69c0c80c65de8074046104ac561cbfe0b7856e02a939e491936aaac" }, # https://docs.rs/crate/getrandom/0.3.3/source/build.rs
     { name = "httparse", version = "1", build-script = "eba8e341d746a6cf54249c62afe9eb237e7c21fcf9937223e894549e3a34d489" }, # https://docs.rs/crate/httparse/1.10.1/source/build.rs
-    { name = "libc", version = "0.2", build-script = "58354054af527041b4a74e94f23b7c0eb27cd5baa074dbc18d6ccbca092090ef" }, # https://docs.rs/crate/libc/0.2.178/source/build.rs
+    { name = "libc", version = "0.2", build-script = "e70593206df4d2a3138eab463567e0ae8f91c1bea565da4ab5370ea8986840ac" }, # https://docs.rs/crate/libc/0.2.191/source/build.rs
     { name = "libm", version = "0.2", build-script = "2e1393133eb5f84f5a9278b3d68acb31552da924b0c1fdf77b4af583f82afb22" }, # https://docs.rs/crate/libm/0.2.6/source/build.rs
     { name = "lock_api", version = "0.4", build-script = "af84139c71d151adead0b4398c394a7dd16087bb2db44b14a0ed970ce868a6c6" }, # https://docs.rs/crate/lock_api/0.4.9/source/build.rs
     { name = "memoffset", version = "0.7", build-script = "6d677e33a1c98d588c97ec7985d4d5c3b954683e0a73c3dc53d79db4fbb5e638" }, # https://docs.rs/crate/memoffset/0.7.1/source/build.rs
