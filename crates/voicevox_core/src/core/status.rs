@@ -83,18 +83,6 @@ pub(crate) enum StyleNotFoundErrorDetails {
     },
 }
 
-/// スタイルが利用できる推論ドメイン。スタイルの種類が同じでも、モデルによってバージョンが異なる。
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, strum::Display)]
-#[strum(serialize_all = "snake_case")]
-pub(crate) enum StyleFeature {
-    TalkV1,
-    TalkV2,
-    SingingTeacherV1,
-    SingingTeacherV2,
-    FrameDecodeV1,
-    FrameDecodeV2,
-}
-
 impl Display for StyleNotFoundError {
     fn fmt(&self, fmt: &mut fmt::Formatter<'_>) -> fmt::Result {
         let Self { style_id, .. } = self;
@@ -122,6 +110,19 @@ impl Display for StyleNotFoundError {
             ),
         }
     }
+}
+
+// TODO: VOICEVOX/voicevox_project#102
+/// スタイルが利用できる推論ドメイン。スタイルの種類が同じでも、モデルによってバージョンが異なる。
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, strum::Display)]
+#[strum(serialize_all = "snake_case")]
+pub(crate) enum StyleFeature {
+    TalkV1,
+    TalkV2,
+    SingingTeacherV1,
+    SingingTeacherV2,
+    FrameDecodeV1,
+    FrameDecodeV2,
 }
 
 #[derive(Debug)]
