@@ -5,7 +5,7 @@ use std::{
     num::NonZero,
 };
 
-use duplicate::{duplicate, duplicate_item};
+use duplicate::duplicate;
 use educe::Educe;
 use enum_map::EnumMap;
 use indexmap::IndexMap;
@@ -78,9 +78,21 @@ pub(crate) struct StyleNotFoundError {
 pub(crate) enum StyleNotFoundErrorDetails {
     NoSuchStyleId,
     MissingFeatures {
-        expected: BTreeSet<StyleType>,
-        actual: BTreeSet<StyleType>,
+        expected: BTreeSet<StyleFeature>,
+        actual: BTreeSet<StyleFeature>,
     },
+}
+
+/// スタイルが利用できる推論ドメイン。スタイルの種類が同じでも、モデルによってバージョンが異なる。
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, strum::Display)]
+#[strum(serialize_all = "snake_case")]
+pub(crate) enum StyleFeature {
+    TalkV1,
+    TalkV2,
+    SingingTeacherV1,
+    SingingTeacherV2,
+    FrameDecodeV1,
+    FrameDecodeV2,
 }
 
 impl Display for StyleNotFoundError {
@@ -217,32 +229,21 @@ impl<R: InferenceRuntime> LoadedModels<R> {
     }
 
     fn inferer<A, D: InferenceDomainExt>(&self, style_id: StyleId) -> Option<Inferer<A, R, D>> {
-        self.0.values().find_map(
-            |LoadedModel {
-                 metas,
-                 session_sets_with_inner_ids,
-             }| {
-                let (inner_voice_ids, session_set) = session_sets_with_inner_ids.get::<D>()?;
-                metas
-                    .iter()
-                    .flat_map(ExtendedCharacter::styles)
-                    .find(|style| {
-                        style.meta.id == style_id && D::style_types().contains(&style.meta.r#type)
-                    })
-                    .map(|style| {
-                        let inner_voice_id = inner_voice_ids
-                            .get(&style_id)
-                            .copied()
-                            .unwrap_or_else(|| InnerVoiceId::new(style_id.0));
-                        Inferer {
-                            session_set: session_set.clone(),
-                            inner_voice_id,
-                            sampling_rate: style.sampling_rate,
-                            _marker: PhantomData,
-                        }
-                    })
-            },
-        )
+        self.styles_with_id(style_id).find_map(|(model, style)| {
+            let (inner_voice_ids, session_set) = model
+                .session_sets_with_inner_ids
+                .get::<D>(style.meta.r#type)?;
+            let inner_voice_id = inner_voice_ids
+                .get(&style_id)
+                .copied()
+                .unwrap_or_else(|| InnerVoiceId::new(style_id.0));
+            Some(Inferer {
+                session_set: session_set.clone(),
+                inner_voice_id,
+                sampling_rate: style.sampling_rate,
+                _marker: PhantomData,
+            })
+        })
     }
 
     fn contains_voice_model(&self, model_id: VoiceModelId) -> bool {
@@ -250,23 +251,26 @@ impl<R: InferenceRuntime> LoadedModels<R> {
     }
 
     fn contains_style(&self, style_id: StyleId) -> bool {
-        self.styles().any(|style| style.meta.id == style_id)
+        self.styles_with_id(style_id).next().is_some()
     }
 
     fn style_not_found_error(
         &self,
         style_id: StyleId,
-        expected: BTreeSet<StyleType>,
+        expected: impl Into<BTreeSet<StyleFeature>>,
     ) -> StyleNotFoundError {
-        let actual = self
-            .styles()
-            .filter(|style| style.meta.id == style_id)
-            .map(|style| style.meta.r#type)
-            .collect::<BTreeSet<_>>();
-        let details = if actual.is_empty() {
-            StyleNotFoundErrorDetails::NoSuchStyleId
-        } else {
-            StyleNotFoundErrorDetails::MissingFeatures { expected, actual }
+        let mut actual = None;
+        for (model, style) in self.styles_with_id(style_id) {
+            model
+                .session_sets_with_inner_ids
+                .visit_style_type(style.meta.r#type, actual.get_or_insert_default());
+        }
+        let details = match actual {
+            None => StyleNotFoundErrorDetails::NoSuchStyleId,
+            Some(actual) => StyleNotFoundErrorDetails::MissingFeatures {
+                expected: expected.into(),
+                actual,
+            },
         };
         StyleNotFoundError { style_id, details }
     }
@@ -314,7 +318,7 @@ impl<R: InferenceRuntime> LoadedModels<R> {
             }
         }
 
-        let loaded = self.styles().map(|style| style.meta.id);
+        let loaded = self.styles().map(|(_, style)| style.meta.id);
         let external = model_header
             .metas
             .iter()
@@ -371,32 +375,71 @@ impl<R: InferenceRuntime> LoadedModels<R> {
         self.0.values().flat_map(|LoadedModel { metas, .. }| metas)
     }
 
-    fn styles(&self) -> impl Iterator<Item = ExtendedStyleMeta<'_>> {
-        self.characters().flat_map(ExtendedCharacter::styles)
+    fn styles(&self) -> impl Iterator<Item = (&LoadedModel<R>, ExtendedStyleMeta<'_>)> {
+        self.0.values().flat_map(|model| {
+            model
+                .metas
+                .iter()
+                .flat_map(ExtendedCharacter::styles)
+                .map(move |style| (model, style))
+        })
+    }
+
+    fn styles_with_id(
+        &self,
+        style_id: StyleId,
+    ) -> impl Iterator<Item = (&LoadedModel<R>, ExtendedStyleMeta<'_>)> {
+        self.styles()
+            .filter(move |(_, style)| style.meta.id == style_id)
     }
 }
 
 pub(crate) trait InferenceDomainExt: InferenceDomain {
+    const FEATURE: StyleFeature;
+
     fn visit<R: InferenceRuntime>(
         map: &InferenceDomainMap<SessionSetsWithInnerVoiceIdsByDomain<R>>,
     ) -> Option<&(StyleIdToInnerVoiceId, InferenceSessionSet<R, Self>)>;
 }
 
-#[duplicate_item(
-    T                          field;
-    [ TalkDomain ]             [ talk ];
-    [ StreamingTalkDomain ]    [ streaming_talk ];
-    [ SingingTeacherV1Domain ] [ singing_teacher_v1 ];
-    [ SingingTeacherV2Domain ] [ singing_teacher_v2 ];
-    [ FrameDecodeV1Domain ]    [ frame_decode_v1 ];
-    [ FrameDecodeV2Domain ]    [ frame_decode_v2 ];
-)]
-impl InferenceDomainExt for T {
-    fn visit<R: InferenceRuntime>(
-        map: &InferenceDomainMap<SessionSetsWithInnerVoiceIdsByDomain<R>>,
-    ) -> Option<&(StyleIdToInnerVoiceId, InferenceSessionSet<R, Self>)> {
-        map.field.as_ref()
-    }
+macro_rules! impl_inference_domain_ext {
+    ($($domain:ident => $field:ident, $feature:ident;)+) => {
+        $(
+            impl InferenceDomainExt for $domain {
+                const FEATURE: StyleFeature = StyleFeature::$feature;
+
+                fn visit<R: InferenceRuntime>(
+                    map: &InferenceDomainMap<SessionSetsWithInnerVoiceIdsByDomain<R>>,
+                ) -> Option<&(StyleIdToInnerVoiceId, InferenceSessionSet<R, Self>)> {
+                    map.$field.as_ref()
+                }
+            }
+        )+
+
+        impl<R: InferenceRuntime> InferenceDomainMap<SessionSetsWithInnerVoiceIdsByDomain<R>> {
+            /// このモデルで`style_type`のスタイルが利用できる機能を`features`に追加する。
+            fn visit_style_type(
+                &self,
+                style_type: StyleType,
+                features: &mut BTreeSet<StyleFeature>,
+            ) {
+                $(
+                    if self.get::<$domain>(style_type).is_some() {
+                        features.insert($domain::FEATURE);
+                    }
+                )+
+            }
+        }
+    };
+}
+
+impl_inference_domain_ext! {
+    TalkDomain             => talk,               TalkV1;
+    StreamingTalkDomain    => streaming_talk,     TalkV2;
+    SingingTeacherV1Domain => singing_teacher_v1, SingingTeacherV1;
+    SingingTeacherV2Domain => singing_teacher_v2, SingingTeacherV2;
+    FrameDecodeV1Domain    => frame_decode_v1,    FrameDecodeV1;
+    FrameDecodeV2Domain    => frame_decode_v2,    FrameDecodeV2;
 }
 
 /// [`Status::inferer`]で探す`InferenceDomain`の候補。
@@ -418,7 +461,7 @@ impl<D: InferenceDomainExt> InferenceDomainCandidates for D {
     ) -> crate::Result<Self::Output<A, R>> {
         loaded_models.inferer::<A, D>(style_id).ok_or_else(|| {
             loaded_models
-                .style_not_found_error(style_id, D::style_types().clone())
+                .style_not_found_error(style_id, [D::FEATURE])
                 .into()
         })
     }
@@ -441,7 +484,7 @@ impl<D1: InferenceDomainExt, D2: InferenceDomainExt> InferenceDomainCandidates f
             })
             .ok_or_else(|| {
                 loaded_models
-                    .style_not_found_error(style_id, D1::style_types() | D2::style_types())
+                    .style_not_found_error(style_id, [D1::FEATURE, D2::FEATURE])
                     .into()
             })
     }
@@ -496,8 +539,10 @@ impl<A: infer::AsyncExt, R: InferenceRuntime, D: InferenceDomain> Inferer<A, R, 
 impl<R: InferenceRuntime> InferenceDomainMap<SessionSetsWithInnerVoiceIdsByDomain<R>> {
     fn get<D: InferenceDomainExt>(
         &self,
+        style_type: StyleType,
     ) -> Option<&(StyleIdToInnerVoiceId, InferenceSessionSet<R, D>)> {
-        D::visit(self)
+        let sessions = D::visit(self)?;
+        D::style_types().contains(&style_type).then_some(sessions)
     }
 }
 
@@ -559,8 +604,10 @@ mod tests {
     use crate::{
         OnExistingVoiceModelId, SupportedDevices,
         core::infer::domains::{
-            SingingTeacherV1Domain, SingingTeacherV2Domain, StreamingTalkDomain,
+            FrameDecodeV2Domain, SingingTeacherV1Domain, SingingTeacherV2Domain,
+            StreamingTalkDomain,
         },
+        frame::DEFAULT_SAMPLING_RATE,
     };
 
     use super::{
@@ -580,7 +627,7 @@ mod tests {
                 manifest::Manifest,
             },
         },
-        Status,
+        ExtendedCharacter, LoadedModel, Status,
     };
 
     #[rstest]
@@ -687,8 +734,8 @@ mod tests {
             .unwrap_err();
         assert_eq!(crate::ErrorKind::StyleNotFound, err.kind());
         assert_eq!(
-            "ID `0`のスタイルが持つ機能は`{talk}`ですが、\
-             この操作を行うには`streaming_talk`が必要です",
+            "ID `0`のスタイルが持つ機能は`{talk_v1}`ですが、\
+             この操作を行うには`talk_v2`が必要です",
             err.to_string(),
         );
 
@@ -697,8 +744,66 @@ mod tests {
             .unwrap_err();
         assert_eq!(crate::ErrorKind::StyleNotFound, err.kind());
         assert_eq!(
-            "ID `0`のスタイルが持つ機能は`{talk}`ですが、\
-             この操作を行うには`singing_teacher | sing`が必要です",
+            "ID `0`のスタイルが持つ機能は`{talk_v1}`ですが、\
+             この操作を行うには`singing_teacher_v1 | singing_teacher_v2`が必要です",
+            err.to_string(),
+        );
+    }
+
+    #[rstest]
+    fn missing_features_reports_versions_for_each_style(status: Status<InferenceRuntimeMock>) {
+        let model = LoadedModel {
+            metas: vec![ExtendedCharacter {
+                meta: serde_json::from_value(json!({
+                    "name": "",
+                    "styles": [
+                        { "id": 0, "name": "", "type": "singing_teacher" },
+                        { "id": 1, "name": "", "type": "frame_decode" },
+                        { "id": 2, "name": "", "type": "sing" }
+                    ],
+                    "version": "",
+                    "speaker_uuid": ""
+                }))
+                .unwrap(),
+                sampling_rate: DEFAULT_SAMPLING_RATE,
+            }],
+            session_sets_with_inner_ids: InferenceDomainMap {
+                singing_teacher_v2: Some(Default::default()),
+                frame_decode_v1: Some(Default::default()),
+                ..inference_domain_map!(None)
+            },
+        };
+        status
+            .loaded_models
+            .lock()
+            .unwrap()
+            .0
+            .insert(Uuid::nil().into(), model);
+
+        let err = status
+            .inferer::<(), SingingTeacherV1Domain>(0.into())
+            .unwrap_err();
+        assert_eq!(
+            "ID `0`のスタイルが持つ機能は`{singing_teacher_v2}`ですが、\
+             この操作を行うには`singing_teacher_v1`が必要です",
+            err.to_string(),
+        );
+
+        let err = status
+            .inferer::<(), FrameDecodeV2Domain>(1.into())
+            .unwrap_err();
+        assert_eq!(
+            "ID `1`のスタイルが持つ機能は`{frame_decode_v1}`ですが、\
+             この操作を行うには`frame_decode_v2`が必要です",
+            err.to_string(),
+        );
+
+        let err = status
+            .inferer::<(), (TalkDomain, StreamingTalkDomain)>(2.into())
+            .unwrap_err();
+        assert_eq!(
+            "ID `2`のスタイルが持つ機能は`{singing_teacher_v2, frame_decode_v1}`ですが、\
+             この操作を行うには`talk_v1 | talk_v2`が必要です",
             err.to_string(),
         );
     }

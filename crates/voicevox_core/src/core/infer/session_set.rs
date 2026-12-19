@@ -11,6 +11,11 @@ use super::{
     InferenceRuntime, InferenceSessionOptions, InferenceSignature, ParamInfo,
 };
 
+#[cfg_attr(
+    test,
+    derive(educe::Educe),
+    educe(Default(bound = "R::Session: Default"))
+)]
 pub(crate) struct InferenceSessionSet<R: InferenceRuntime, D: InferenceDomain>(
     EnumMap<D::Operation, Arc<R::Session>>,
 );
