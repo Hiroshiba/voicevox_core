@@ -29,6 +29,7 @@ on:
   push:
     branches:
       - main
+      - trial/core-macos-x64-70a09a2f-20261219
 
 defaults:
   run:
@@ -170,7 +171,9 @@ jobs:
           ]'
 
           # FIXME: composite action に切り出す
-          if [ $mode = simple-test ]; then
+          if [ "$GITHUB_REF_NAME" = trial/core-macos-x64-70a09a2f-20261219 ]; then
+            includes=$(echo "$includes" | jq -c '[.[] | select(.artifact_name == "osx-x64") | .python_whl = false | .java = false]')
+          elif [ $mode = simple-test ]; then
             includes=$(echo "$includes" | jq -c '[.[] | select(.can_skip_in_simple_test == false)]')
           fi
           includes=$(echo "$includes" | jq -c '[.[] | del(.can_skip_in_simple_test)]')
@@ -185,7 +188,7 @@ jobs:
     needs: config
     runs-on: ubuntu-latest
     permissions:
-      contents: write
+      contents: read
     outputs:
       # `draft-release`がtrueなら、GitHub REST APIの`Release`オブジェクトの一部。falseならnull。
       release: ${{ steps.create-draft-release.outputs.release || 'null' }}
@@ -232,7 +235,7 @@ jobs:
     needs: [config, create_draft_release]
     environment: ${{ inputs.code_signing && 'code_signing' || '' }} # コード署名用のenvironment
     permissions:
-      contents: write
+      contents: read
     strategy:
       matrix:
         include: ${{ fromJson(needs.config.outputs.includes) }}
